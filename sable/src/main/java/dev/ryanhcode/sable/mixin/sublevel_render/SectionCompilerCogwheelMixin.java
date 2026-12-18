@@ -1,7 +1,5 @@
 package dev.ryanhcode.sable.mixin.sublevel_render;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.mixinterface.plot.SubLevelContainerHolder;
@@ -14,30 +12,28 @@ import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import org.spongepowered.asm.mixin.injection.Slice;
 
 @Mixin(SectionCompiler.class)
 public abstract class SectionCompilerCogwheelMixin {
-    @WrapOperation(method = "compile", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/level/block/state/BlockState;getRenderShape()Lnet/minecraft/world/level/block/RenderShape;"))
-    private RenderShape sable$useDynamicPlotCogwheel(
+    // The first state load after fluid tessellation is getRenderShape(). At this point
+    // the real block entity, occlusion and fluid have already been handled. Change
+    // only the terrain state shared by vanilla and Fabric's subsequent model hooks.
+    @ModifyVariable(method = "compile", ordinal = 0, at = @At(value = "LOAD", ordinal = 0),
+            slice = @Slice(from = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/block/FluidRenderer;tesselate(Lnet/minecraft/client/renderer/block/BlockAndTintGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/client/renderer/block/FluidRenderer$Output;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/material/FluidState;)V")))
+    private BlockState sable$selectPlotTerrainModel(
             final BlockState state,
-            final Operation<RenderShape> original,
             @Local(argsOnly = true) final RenderSectionRegion region,
             @Local(argsOnly = true) final SectionPos section,
             @Local(ordinal = 2) final BlockPos blockPos
     ) {
-        final RenderShape shape = original.call(state);
-        if (shape != RenderShape.MODEL || !SubLevelCogwheelRenderPolicy.isPlainCogwheel(state)) {
-            return shape;
+        if (!SubLevelCogwheelRenderPolicy.isStandaloneKinetic(state) || state.getRenderShape() != RenderShape.MODEL) {
+            return state;
         }
-
         final SubLevelContainer container = ((SubLevelContainerHolder) region).sable$getPlotContainer();
-        if (container != null && container.getPlot(section.x(), section.z()) != null
-                && SubLevelCogwheelRenderPolicy.hasDynamicRenderer(region.getBlockEntity(blockPos))) {
-            // SectionCompiler has already registered the block entity. Skip only
-            // the static model, whether vanilla or Fabric is compiling the mesh.
-            return RenderShape.INVISIBLE;
-        }
-        return shape;
+        if (container == null || container.getPlot(section.x(), section.z()) == null) return state;
+        return SubLevelCogwheelRenderPolicy.terrainState(state, region.getBlockEntity(blockPos));
     }
 }

@@ -66,11 +66,11 @@ public class LevelRendererMixin implements SubLevelBlockEntityRenderExtension {
     @Unique
     private Quaternionf sable$cameraOrientation;
     @Unique
-    private @Nullable Set<BlockEntity> sable$queuedCogwheels;
+    private @Nullable Set<BlockEntity> sable$queuedKinetics;
 
     @Override
-    public boolean sable$hasQueuedCogwheel(final BlockEntity blockEntity) {
-        return this.sable$queuedCogwheels != null && this.sable$queuedCogwheels.contains(blockEntity);
+    public boolean sable$hasQueuedKinetic(final BlockEntity blockEntity) {
+        return this.sable$queuedKinetics != null && this.sable$queuedKinetics.contains(blockEntity);
     }
 
     @Inject(method = "extractVisibleBlockEntities", at = @At("RETURN"))
@@ -91,10 +91,10 @@ public class LevelRendererMixin implements SubLevelBlockEntityRenderExtension {
             final @Nullable SubLevelRenderVisibility visibility
     ) {
         this.sable$blockEntityTransforms.clear();
-        if (this.sable$queuedCogwheels != null) {
-            this.sable$queuedCogwheels.clear();
+        if (this.sable$queuedKinetics != null) {
+            this.sable$queuedKinetics.clear();
         } else if (visibility != null) {
-            this.sable$queuedCogwheels = Collections.newSetFromMap(new IdentityHashMap<>());
+            this.sable$queuedKinetics = Collections.newSetFromMap(new IdentityHashMap<>());
         }
         levelRenderState.blockEntityRenderStates.removeIf(state -> Sable.HELPER.getContainingClient(state.blockPos) != null);
 
@@ -154,9 +154,9 @@ public class LevelRendererMixin implements SubLevelBlockEntityRenderExtension {
                                     BlockPos.containing(physicalCenter.x, physicalCenter.y, physicalCenter.z)
                             );
                             levelRenderState.blockEntityRenderStates.add(renderState);
-                            if (visibility != null && this.sable$queuedCogwheels != null
-                                    && SubLevelCogwheelRenderPolicy.isPlainCogwheel(blockEntity.getBlockState())) {
-                                this.sable$queuedCogwheels.add(blockEntity);
+                            if (visibility != null && this.sable$queuedKinetics != null
+                                    && SubLevelCogwheelRenderPolicy.isStandaloneKinetic(blockEntity.getBlockState())) {
+                                this.sable$queuedKinetics.add(blockEntity);
                             }
                             this.sable$blockEntityTransforms.put(renderState, new SableBlockEntityTransform(transformation, rotationPoint, new Quaternionf(subLevel.renderPose(partialTick).orientation())));
                         }

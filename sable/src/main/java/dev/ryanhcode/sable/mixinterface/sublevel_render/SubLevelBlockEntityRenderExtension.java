@@ -1,5 +1,6 @@
 package dev.ryanhcode.sable.mixinterface.sublevel_render;
 
+import dev.ryanhcode.sable.sublevel.render.SubLevelCogwheelRenderPolicy;
 import dev.ryanhcode.sable.sublevel.render.SubLevelRenderVisibility;
 import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
@@ -21,6 +22,12 @@ public interface SubLevelBlockEntityRenderExtension {
             @Nullable SubLevelRenderVisibility visibility
     );
 
-    /** Whether the current camera's block-entity pass has already queued this cogwheel. */
-    boolean sable$hasQueuedCogwheel(BlockEntity blockEntity);
+    /** True only when this view queued this exact standalone kinetic block entity. */
+    boolean sable$hasQueuedKinetic(BlockEntity blockEntity);
+
+    /** Compatibility with the original cogwheel-only query. */
+    default boolean sable$hasQueuedCogwheel(BlockEntity blockEntity) {
+        return blockEntity != null && SubLevelCogwheelRenderPolicy.isPlainCogwheel(blockEntity.getBlockState())
+                && this.sable$hasQueuedKinetic(blockEntity);
+    }
 }

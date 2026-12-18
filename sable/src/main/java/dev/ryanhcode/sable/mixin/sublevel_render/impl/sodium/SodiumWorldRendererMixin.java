@@ -246,7 +246,7 @@ public abstract class SodiumWorldRendererMixin {
                         continue;
                     }
 
-                    if (mainCameraPass && blockEntityPass.sable$hasQueuedCogwheel(blockEntity)) {
+                    if (mainCameraPass && blockEntityPass.sable$hasQueuedKinetic(blockEntity)) {
                         // The normal dispatcher will submit it with the plot transform and
                         // any breaking overlay. Keep the immediate fallback for views
                         // that did not queue that block entity.
@@ -303,13 +303,13 @@ public abstract class SodiumWorldRendererMixin {
         for (final BlockPos blockPos : BlockPos.betweenClosed(
                 bounds.minX(), bounds.minY(), bounds.minZ(),
                 bounds.maxX(), bounds.maxY(), bounds.maxZ())) {
-            final BlockState blockState = this.level.getBlockState(blockPos);
+            BlockState blockState = this.level.getBlockState(blockPos);
             if (blockState.isAir() || blockState.getRenderShape() != RenderShape.MODEL) {
                 continue;
             }
-            if (SubLevelCogwheelRenderPolicy.isPlainCogwheel(blockState)) {
-                final BlockEntity cogBe = this.level.getBlockEntity(blockPos);
-                if (SubLevelCogwheelRenderPolicy.hasDynamicRenderer(cogBe)) {
+            if (SubLevelCogwheelRenderPolicy.isStandaloneKinetic(blockState)) {
+                blockState = SubLevelCogwheelRenderPolicy.terrainState(blockState, this.level.getBlockEntity(blockPos));
+                if (blockState.isAir()) {
                     continue;
                 }
             }
