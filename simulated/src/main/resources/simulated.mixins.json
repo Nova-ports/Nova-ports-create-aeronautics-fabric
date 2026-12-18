@@ -49,6 +49,8 @@
     "redstone_link.LinkBehaviourMixin",
     "rope.ClientSubLevelContainerMixin",
     "rope.LevelRendererMixin",
+    "sable_render.BracketedKineticRedrawMixin",
+    "sable_render.BracketedKineticStaticPartMixin",
     "sable_render.ContraptionEntityRendererMixin",
     "sable_render.KineticBlockEntityRendererMixin",
     "sable_render.LargeCogwheelVisualizationMixin",
