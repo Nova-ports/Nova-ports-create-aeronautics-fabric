@@ -55,6 +55,14 @@ public abstract class SubLevelContainer {
      */
     private final Map<UUID, SubLevel> subLevelsByUUID = new Object2ObjectOpenHashMap<>();
     /**
+     * Monotonic container tick counter, plus the tick each sub-level was allocated at.
+     * Used to give freshly allocated sub-levels (e.g. the new half of a split
+     * contraption) a grace period in {@link #processSubLevelRemovals()} before their
+     * possibly-not-yet-updated mass tracker can get them destroyed.
+     */
+    private int tickCount;
+    private final Map<SubLevel, Integer> allocationTick = new IdentityHashMap<>();
+    /**
      * The occupancy of the plotgrid, including loaded and unloaded plots
      */
     private final BitSet occupancy;
@@ -141,28 +149,58 @@ public abstract class SubLevelContainer {
      * Called every tick for the plotgrid.
      */
     public void tick() {
-        this.allSubLevels.forEach(SubLevel::tick);
+        this.tickCount++;
+        // Live index loop with the size re-checked every iteration: ticking a
+        // sub-level can allocate/remove sub-levels (e.g. breaking the last blocks
+        // of a physical contraption invalidates its mass tracker, or a heatmap
+        // split allocates the separated part). The old ReferenceArrayList.forEach
+        // walked the backing array by a captured index and threw
+        // ArrayIndexOutOfBoundsException ("Index 10 out of bounds for length 10")
+        // when the list shrank mid-tick. Sub-levels allocated during this tick
+        // are appended to the list and still tick in this same pass, matching the
+        // original forEach semantics that split contraptions rely on.
+        for (int i = 0; i < this.allSubLevels.size(); i++) {
+            this.allSubLevels.get(i).tick();
+        }
         this.processSubLevelRemovals();
 
-        this.observers.forEach(observer -> observer.tick(this));
+        for (final SubLevelObserver observer : new ArrayList<>(this.observers)) {
+            observer.tick(this);
+        }
     }
 
     /**
      * Processes & follows through on queued sub-level removals
      */
     public void processSubLevelRemovals() {
-        for (final SubLevel subLevel : this.allSubLevels) {
+        // Live index loop: removeSubLevel below shrinks the list, so re-check the
+        // size each iteration and step back after a removal to examine the element
+        // that shifted into the current slot.
+        for (int i = 0; i < this.allSubLevels.size(); i++) {
+            final SubLevel subLevel = this.allSubLevels.get(i);
             if (subLevel instanceof final ServerSubLevel serverSubLevel) {
-                if (!serverSubLevel.isRemoved() && serverSubLevel.getMassTracker().isInvalid()) {
+                // Grace period for sub-levels allocated in the current tick (e.g. the
+                // new half of a split contraption): their merged mass tracker has not
+                // gone through a physics mass update yet, so an invalid reading here
+                // is transient and must not destroy the freshly split part.
+                final boolean justAllocated = this.allocationTick.getOrDefault(subLevel, this.tickCount) == this.tickCount;
+                if (!justAllocated && !serverSubLevel.isRemoved() && serverSubLevel.getMassTracker().isInvalid()) {
                     serverSubLevel.getPlot().destroyAllBlocks();
                     serverSubLevel.markRemoved();
                 }
             }
 
-            if (subLevel.isRemoved()) {
+            if (subLevel.isRemoved() && this.allSubLevels.contains(subLevel)) {
                 final LevelPlot plot = subLevel.getPlot();
                 final ChunkPos plotPos = plot.plotPos;
-                this.removeSubLevel(plotPos.x() - this.originX, plotPos.z() - this.originZ, SubLevelRemovalReason.REMOVED);
+                final int plotX = plotPos.x() - this.originX;
+                final int plotZ = plotPos.z() - this.originZ;
+                // Only remove by coordinates if this exact sub-level still occupies
+                // the plot slot; a new sub-level may have been allocated there.
+                if (this.getSubLevel(plotX, plotZ) == subLevel) {
+                    this.removeSubLevel(plotX, plotZ, SubLevelRemovalReason.REMOVED);
+                    i--;
+                }
             }
         }
     }
@@ -262,8 +300,11 @@ public abstract class SubLevelContainer {
         this.subLevels[index] = subLevel;
         this.getOccupancy().set(index);
         this.allSubLevels.add(subLevel);
+        this.allocationTick.put(subLevel, this.tickCount);
         this.subLevelsByUUID.put(subLevel.getUniqueId(), subLevel);
-        this.observers.forEach(observer -> observer.onSubLevelAdded(subLevel));
+        for (final SubLevelObserver observer : new ArrayList<>(this.observers)) {
+            observer.onSubLevelAdded(subLevel);
+        }
 
         if (this.level instanceof final ServerLevel serverLevel) {
             SubLevelOccupancySavedData.getOrLoad(serverLevel).setDirty();
@@ -484,12 +525,15 @@ public abstract class SubLevelContainer {
             throw new IllegalStateException("No sub-level at " + x + ", " + z);
         }
 
-        this.observers.forEach(observer -> observer.onSubLevelRemoved(subLevel, reason));
+        for (final SubLevelObserver observer : new ArrayList<>(this.observers)) {
+            observer.onSubLevelRemoved(subLevel, reason);
+        }
         subLevel.onRemove();
 
         final int index = this.getIndex(x, z);
         this.subLevels[index] = null;
         this.allSubLevels.remove(subLevel);
+        this.allocationTick.remove(subLevel);
         this.subLevelsByUUID.remove(subLevel.getUniqueId());
 
         if (reason == SubLevelRemovalReason.REMOVED) {
