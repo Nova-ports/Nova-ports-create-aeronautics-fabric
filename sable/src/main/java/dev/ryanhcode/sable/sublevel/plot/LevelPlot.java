@@ -13,6 +13,7 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
@@ -63,6 +64,7 @@ public abstract class LevelPlot {
      * The chunk storage for this plot.
      */
     private final PlotChunkHolder[] chunks;
+    private final BlockGetter collisionBlocks = new PlotCollisionBlocks(this);
 
     /**
      * The sub-level using this plot.
@@ -258,11 +260,28 @@ public abstract class LevelPlot {
      * @return the chunk holder at the local position in the plot
      */
     public @Nullable PlotChunkHolder getChunkHolder(final ChunkPos local) {
-        if (local.x() < 0 || local.x() >= 1 << this.logSize || local.z() < 0 || local.z() >= 1 << this.logSize) {
+        return this.getChunkHolder(local.x(), local.z());
+    }
+
+    private @Nullable PlotChunkHolder getChunkHolder(final int x, final int z) {
+        if (x < 0 || x >= 1 << this.logSize || z < 0 || z >= 1 << this.logSize) {
             return null;
         }
+        return this.chunks[z << this.logSize | x];
+    }
 
-        return this.chunks[local.z() << this.logSize | local.x()];
+    /** Collision shapes use absolute plot block positions, not center-relative positions. */
+    public BlockGetter collisionBlocks() {
+        return this.collisionBlocks;
+    }
+
+    /** Resolve only this plot's resident holders. Do not query the backing world's chunk source. */
+    @Nullable LevelChunk loadedChunkAt(final BlockPos pos) {
+        if (this.subLevel.isRemoved()) return null;
+        final int x = SectionPos.blockToSectionCoord(pos.getX()) - (this.plotPos.x() << this.logSize);
+        final int z = SectionPos.blockToSectionCoord(pos.getZ()) - (this.plotPos.z() << this.logSize);
+        final PlotChunkHolder holder = this.getChunkHolder(x, z);
+        return holder == null ? null : holder.getChunk();
     }
 
     /**
