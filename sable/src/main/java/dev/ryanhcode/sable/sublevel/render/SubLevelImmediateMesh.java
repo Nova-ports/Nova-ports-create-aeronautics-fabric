@@ -17,7 +17,7 @@ import java.util.EnumMap;
 import java.util.Map;
 
 /**
- * A sub-level's tesselated block models in plot-local space, recorded once by Sodium's immediate
+ * A sub-level's tesselated block and fluid geometry in plot-local space, recorded once by Sodium's immediate
  * sub-level path and replayed each frame with the current transform.
  *
  * <p>Re-tesselating every block every frame, smooth lighting included, dominated frame time for
@@ -62,7 +62,16 @@ public final class SubLevelImmediateMesh {
     }
 
     public VertexConsumer recorder(final ChunkSectionLayer layer) {
-        return this.layers.computeIfAbsent(layer, l -> new Recorder());
+        return this.recorder(layer, 0, 0, 0);
+    }
+
+    /** Records geometry emitted relative to a section instead of the mesh origin. */
+    public VertexConsumer recorder(final ChunkSectionLayer layer, final int offsetX, final int offsetY, final int offsetZ) {
+        final Recorder recorder = this.layers.computeIfAbsent(layer, l -> new Recorder());
+        recorder.offsetX = offsetX;
+        recorder.offsetY = offsetY;
+        recorder.offsetZ = offsetZ;
+        return recorder;
     }
 
     /**
@@ -140,6 +149,7 @@ public final class SubLevelImmediateMesh {
         private final FloatArrayList samplePositions = new FloatArrayList();
         private final Long2IntOpenHashMap sampleLookup = new Long2IntOpenHashMap();
         private int vertexCount;
+        private int offsetX, offsetY, offsetZ;
 
         private int sampleCount() {
             return this.samplePositions.size() / 3;
@@ -154,7 +164,10 @@ public final class SubLevelImmediateMesh {
         }
 
         @Override
-        public VertexConsumer addVertex(final float x, final float y, final float z) {
+        public VertexConsumer addVertex(float x, float y, float z) {
+            x += this.offsetX;
+            y += this.offsetY;
+            z += this.offsetZ;
             this.positions.add(x);
             this.positions.add(y);
             this.positions.add(z);
