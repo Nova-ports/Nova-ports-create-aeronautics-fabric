@@ -33,6 +33,8 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.block.BlockQuadOutput;
 import net.minecraft.client.renderer.block.BlockStateModelSet;
+import net.minecraft.client.renderer.block.FluidRenderer;
+import net.minecraft.client.renderer.block.FluidStateModelSet;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
@@ -41,10 +43,12 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.BlockDestructionProgress;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3dc;
@@ -192,6 +196,7 @@ public abstract class SodiumWorldRendererMixin {
         final SubLevelBlockEntityRenderExtension blockEntityPass =
                 (SubLevelBlockEntityRenderExtension) minecraft.levelRenderer;
         final BlockStateModelSet blockModels = minecraft.getModelManager().getBlockStateModelSet();
+        final FluidStateModelSet fluidModels = minecraft.getModelManager().getFluidStateModelSet();
         final boolean cutoutLeaves = minecraft.options.cutoutLeaves().get();
         final float partialTick = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 
@@ -231,7 +236,7 @@ public abstract class SodiumWorldRendererMixin {
                 SubLevelImmediateMesh mesh = this.sable$meshes.get(subLevel);
                 if (mesh == null || this.sable$dirtyMeshes.contains(subLevel)
                         || !mesh.matches(bounds, ambientOcclusion, cutoutLeaves, blockModels)) {
-                    mesh = this.sable$buildMesh(bounds, blockRenderer, blockModels, ambientOcclusion, cutoutLeaves);
+                    mesh = this.sable$buildMesh(bounds, blockRenderer, blockModels, fluidModels, ambientOcclusion, cutoutLeaves);
                     this.sable$meshes.put(subLevel, mesh);
                     this.sable$dirtyMeshes.remove(subLevel);
                 }
@@ -282,13 +287,14 @@ public abstract class SodiumWorldRendererMixin {
     }
 
     /**
-     * Tesselates every block model in the plot once, relative to the plot's minimum corner.
+     * Tesselates block models and fluid surfaces once, relative to the plot's minimum corner.
      */
     @Unique
     private SubLevelImmediateMesh sable$buildMesh(
             final BoundingBox3ic bounds,
             final ModelBlockRenderer blockRenderer,
             final BlockStateModelSet blockModels,
+            final FluidStateModelSet fluidModels,
             final boolean ambientOcclusion,
             final boolean cutoutLeaves
     ) {
@@ -299,12 +305,33 @@ public abstract class SodiumWorldRendererMixin {
                 putBakedQuad(poseStack, mesh.recorder(quad.materialInfo().layer()), x, y, z, quad, instance);
         final BlockQuadOutput solidQuadOutput = (x, y, z, quad, instance) ->
                 putBakedQuad(poseStack, mesh.recorder(ChunkSectionLayer.SOLID), x, y, z, quad, instance);
+        final FluidRenderer fluidRenderer = new FluidRenderer(fluidModels);
+        final BlockPos.MutableBlockPos fluidSectionOffset = new BlockPos.MutableBlockPos();
+        final FluidRenderer.Output fluidOutput = layer -> mesh.recorder(
+                layer, fluidSectionOffset.getX(), fluidSectionOffset.getY(), fluidSectionOffset.getZ());
 
         for (final BlockPos blockPos : BlockPos.betweenClosed(
                 bounds.minX(), bounds.minY(), bounds.minZ(),
                 bounds.maxX(), bounds.maxY(), bounds.maxZ())) {
             BlockState blockState = this.level.getBlockState(blockPos);
-            if (blockState.isAir() || blockState.getRenderShape() != RenderShape.MODEL) {
+            if (blockState.isAir()) {
+                continue;
+            }
+            // Fluids aren't block models. Match vanilla's section compiler: water/lava
+            // can be invisible block states, and a waterlogged model needs both passes.
+            final FluidState fluid = blockState.getFluidState();
+            if (!fluid.isEmpty()) {
+                // FluidRenderer emits positions relative to its 16³ section. Translate
+                // only the queued vertices, not the coordinates used to sample neighbors,
+                // light or tint. Subtract the storage origin before converting to float.
+                fluidSectionOffset.set(
+                        blockPos.getX() - SectionPos.sectionRelative(blockPos.getX()) - origin.getX(),
+                        blockPos.getY() - SectionPos.sectionRelative(blockPos.getY()) - origin.getY(),
+                        blockPos.getZ() - SectionPos.sectionRelative(blockPos.getZ()) - origin.getZ()
+                );
+                fluidRenderer.tesselate(this.level, blockPos, fluidOutput, blockState, fluid);
+            }
+            if (blockState.getRenderShape() != RenderShape.MODEL) {
                 continue;
             }
             if (SubLevelCogwheelRenderPolicy.isStandaloneKinetic(blockState)) {
