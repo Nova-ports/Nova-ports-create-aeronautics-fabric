@@ -141,6 +141,14 @@ public class LevelRendererMixin implements SubLevelBlockEntityRenderExtension {
 
                             final BlockPos blockPos = blockEntity.getBlockPos();
                             final CrumblingOverlay crumblingOverlay = this.sable$createCrumblingOverlay(blockPos, transformation, rotationPoint);
+                            // Sodium has a dedicated rotating mesh for both cog sizes.
+                            // Select one owner before extraction. A queued Create state
+                            // alone does not guarantee that any geometry was emitted.
+                            if (visibility != null && crumblingOverlay == null
+                                    && SubLevelCogwheelRenderPolicy.isPlainCogwheel(blockEntity.getBlockState())
+                                    && SubLevelCogwheelRenderPolicy.hasDynamicRenderer(blockEntity)) {
+                                continue;
+                            }
                             final BlockEntityRenderState renderState = this.blockEntityRenderDispatcher.tryExtractRenderState(blockEntity, partialTick, crumblingOverlay);
                             if (renderState == null) {
                                 continue;
