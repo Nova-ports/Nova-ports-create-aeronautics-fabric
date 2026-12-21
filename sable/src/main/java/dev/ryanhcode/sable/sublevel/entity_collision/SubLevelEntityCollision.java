@@ -10,7 +10,6 @@ import dev.ryanhcode.sable.mixinterface.EntityExtension;
 import dev.ryanhcode.sable.mixinterface.voxel_shape_iteration.FastVoxelShapeIterable;
 import dev.ryanhcode.sable.physics.impl.SubLevelEntityCollisionContext;
 import dev.ryanhcode.sable.sublevel.SubLevel;
-import dev.ryanhcode.sable.util.LevelAccelerator;
 import dev.ryanhcode.sable.util.SableMathUtils;
 import it.unimi.dsi.fastutil.objects.Object2ObjectArrayMap;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
@@ -20,6 +19,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.ScaffoldingBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -89,7 +89,6 @@ public class SubLevelEntityCollision {
         final Vector3d velocityMotion = sink.velocityMotion.set(velocityMotionMoj.x, velocityMotionMoj.y, velocityMotionMoj.z);
 
         final Level level = entity.level();
-        final LevelAccelerator accel = new LevelAccelerator(level);
 
         Quaterniondc customEntityOrientation = EntitySubLevelUtil.getCustomEntityOrientation(entity, 0.0f);
         sink.entityUpDirection.set(OrientedBoundingBox3d.UP);
@@ -205,6 +204,7 @@ public class SubLevelEntityCollision {
                     continue;
                 }
 
+                final BlockGetter plotBlocks = subLevel.getPlot().collisionBlocks();
                 final Pose3d logicalPose = subLevel.logicalPose();
 
                 lastPose.set(subLevel.lastPose());
@@ -215,7 +215,7 @@ public class SubLevelEntityCollision {
                 lastPose.lerp(logicalPose, (double) (i - 1) / substeps, lastSubLevelPose);
                 lastPose.lerp(logicalPose, (double) (i) / substeps, subLevelPose);
 
-                // The sink is shared by every entity collision in this level. Re-orient the
+                // The sink is reused across entity collisions on this thread. Re-orient the
                 // entity box only after this sub-level's interpolated pose has been written,
                 // otherwise SAT can use a pose left behind by another substep or sub-level.
                 if (customEntityOrientation == null) {
@@ -263,7 +263,7 @@ public class SubLevelEntityCollision {
                     boolean anySurroundingBlocksSolid = false;
 
                     for (final BlockPos block : blocks) {
-                        if (!accel.getBlockState(block).isAir()) {
+                        if (!plotBlocks.getBlockState(block).isAir()) {
                             anySurroundingBlocksSolid = true;
                             break;
                         }
@@ -283,8 +283,8 @@ public class SubLevelEntityCollision {
 
                     // iterate through all blocks
                     for (final BlockPos block : blocks) {
-                        final BlockState state = accel.getBlockState(block);
-                        final VoxelShape voxelShape = getSubLevelEntityCollisionShape(entity, entityBoundsCenter, subLevelPose, state, accel, block, sink);
+                        final BlockState state = plotBlocks.getBlockState(block);
+                        final VoxelShape voxelShape = getSubLevelEntityCollisionShape(entity, entityBoundsCenter, subLevelPose, state, plotBlocks, block, sink);
 
                         if (state.isAir()) {
                             continue;
@@ -330,8 +330,8 @@ public class SubLevelEntityCollision {
                         final int offsetY = (int) Math.round(localMtv.y());
                         final int offsetZ = (int) Math.round(localMtv.z());
                         final BlockPos newPos = sink.offsetPos.setWithOffset(maxBlockPos, offsetX, offsetY, offsetZ);
-                        final BlockState offsetState = accel.getBlockState(newPos);
-                        final VoxelShape offsetShape = getSubLevelEntityCollisionShape(entity, entityBoundsCenter, subLevelPose, offsetState, accel, newPos, sink);
+                        final BlockState offsetState = plotBlocks.getBlockState(newPos);
+                        final VoxelShape offsetShape = getSubLevelEntityCollisionShape(entity, entityBoundsCenter, subLevelPose, offsetState, plotBlocks, newPos, sink);
                         final Direction direction = Direction.get(Direction.AxisDirection.POSITIVE, Direction.getApproximateNearest(offsetX, offsetY, offsetZ).getAxis());
 
                         final BoundingBox3d offsetAABB = sink.offsetAABB;
@@ -430,7 +430,7 @@ public class SubLevelEntityCollision {
                             }
                         } else {
                             collisionInfo.subLevelHorizontalCollision |= !tryStepUp(entity,
-                                    accel,
+                                    plotBlocks,
                                     sink,
                                     subLevelPose,
                                     blocks,
@@ -522,7 +522,7 @@ public class SubLevelEntityCollision {
                                                                        final Vector3dc boundsCenter,
                                                                        final Pose3dc subLevelPose,
                                                                        final BlockState state,
-                                                                       final LevelAccelerator level,
+                                                                       final BlockGetter level,
                                                                        final BlockPos pos,
                                                                        final LevelReusedVectors sink) {
         if (state.getBlock() instanceof ScaffoldingBlock) {
@@ -539,7 +539,7 @@ public class SubLevelEntityCollision {
     }
 
     private static boolean tryStepUp(final Entity entity,
-                                     final LevelAccelerator accel,
+                                     final BlockGetter plotBlocks,
                                      final LevelReusedVectors sink,
                                      final Pose3dc subLevelPose,
                                      final Iterable<BlockPos> blocks,
@@ -579,7 +579,7 @@ public class SubLevelEntityCollision {
 
             boundsCenter.set(entityBoundsCenter).fma(currentStepUp, sink.entityUpDirection).fma(-2.0 / 16.0, normalizedMTV);
 
-            if (hasCollision(accel, sink, subLevelPose, blocks, entityBoundsOBB, cubeOBB, boundsCenter)) {
+            if (hasCollision(plotBlocks, sink, subLevelPose, blocks, entityBoundsOBB, cubeOBB, boundsCenter)) {
                 lastStepTestMTV.set(sink.mtv);
                 collidingCount++;
             } else {
@@ -598,13 +598,13 @@ public class SubLevelEntityCollision {
         return false;
     }
 
-    private static boolean hasCollision(final LevelAccelerator accel, final LevelReusedVectors sink, final Pose3dc subLevelPose, final Iterable<BlockPos> blocks, final OrientedBoundingBox3d entityBoundsOBB, final OrientedBoundingBox3d cubeOBB, final Vector3d boundsCenter) {
+    private static boolean hasCollision(final BlockGetter plotBlocks, final LevelReusedVectors sink, final Pose3dc subLevelPose, final Iterable<BlockPos> blocks, final OrientedBoundingBox3d entityBoundsOBB, final OrientedBoundingBox3d cubeOBB, final Vector3d boundsCenter) {
         entityBoundsOBB.setPosition(boundsCenter);
 
         // iterate through all blocks
         for (final BlockPos block : blocks) {
-            final BlockState state = accel.getBlockState(block);
-            final VoxelShape voxelShape = state.getCollisionShape(accel, block);
+            final BlockState state = plotBlocks.getBlockState(block);
+            final VoxelShape voxelShape = state.getCollisionShape(plotBlocks, block);
 
             if (state.isAir()) {
                 continue;
