@@ -4,6 +4,7 @@ import com.zurrtum.create.AllBlocks;
 import com.zurrtum.create.client.flywheel.api.visualization.BlockEntityVisualizer;
 import com.zurrtum.create.client.flywheel.lib.visualization.VisualizationHelper;
 import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.entity.EnderChestBlockEntity;
@@ -35,8 +36,33 @@ public abstract class LargeCogwheelVisualizationMixin {
         // and the small cog through the transformed block entity pass.
         if ((blockEntity instanceof ChestBlockEntity || blockEntity instanceof EnderChestBlockEntity
                 || blockEntity.getBlockState().is(AllBlocks.COGWHEEL))
-                && Sable.HELPER.getContaining(blockEntity) != null) {
+                && simulated$isInPlot(blockEntity)) {
             cir.setReturnValue(null);
         }
+    }
+
+    // Creation-time guard: Flywheel adds visuals when the chunk loads, which can
+    // happen before the sub-level is registered client-side, so getContaining()
+    // alone misses plot chests and a static Flywheel copy (its lid never updates
+    // at plot coordinates) ends up drawn next to the animated vanilla chest.
+    // The plot-grid bounds check is pure math and works before registration.
+    @Inject(method = "tryAddBlockEntity(Lnet/minecraft/world/level/block/entity/BlockEntity;)Z",
+            at = @At("HEAD"), cancellable = true, remap = false)
+    private static void simulated$blockPlotVisuals(final BlockEntity blockEntity,
+            final CallbackInfoReturnable<Boolean> cir) {
+        if (blockEntity.getLevel() instanceof ClientLevel
+                && (blockEntity instanceof ChestBlockEntity || blockEntity instanceof EnderChestBlockEntity
+                || blockEntity.getBlockState().is(AllBlocks.COGWHEEL))
+                && simulated$isInPlot(blockEntity)) {
+            cir.setReturnValue(false);
+        }
+    }
+
+    private static boolean simulated$isInPlot(final BlockEntity blockEntity) {
+        if (Sable.HELPER.getContaining(blockEntity) != null) {
+            return true;
+        }
+        final SubLevelContainer container = SubLevelContainer.getContainer((ClientLevel) blockEntity.getLevel());
+        return container != null && container.inBounds(blockEntity.getBlockPos());
     }
 }

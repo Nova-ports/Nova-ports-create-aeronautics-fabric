@@ -11,6 +11,7 @@ import dev.ryanhcode.sable.mixinterface.voxel_shape_iteration.FastVoxelShapeIter
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.entity_collision.SubLevelEntityCollision;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -50,6 +51,7 @@ public class CanFallAtleastHelper {
         final Vector3d satResult = new Vector3d();
 
         for (final SubLevel subLevel : intersecting) {
+            final BlockGetter plotBlocks = subLevel.getPlot().collisionBlocks();
             final Pose3dc pose = subLevel.lastPose();
             localBounds.set(aabb);
             localBounds.expand(-0.05, 0.0, -0.05, localBounds);
@@ -64,8 +66,8 @@ public class CanFallAtleastHelper {
             entityBoundsOBB.setOrientation(sink.entityBoxOrientation);
 
             for (final BlockPos block : blocks) {
-                final BlockState state = level.getBlockState(block);
-                final VoxelShape voxelShape = state.getCollisionShape(level, block);
+                final BlockState state = plotBlocks.getBlockState(block);
+                final VoxelShape voxelShape = state.getCollisionShape(plotBlocks, block);
 
                 if (state.isAir()) {
                     continue;

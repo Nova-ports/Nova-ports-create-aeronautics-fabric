@@ -1,0 +1,90 @@
+plugins {
+    id 'java-library'
+    id 'net.fabricmc.fabric-loom'
+}
+
+repositories {
+    maven { url = 'https://maven.twelveiterations.com/repository/maven-public/' }
+}
+
+base {
+    archivesName = "WaystonesSable-${minecraft_version}"
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(java_version)
+    withSourcesJar()
+}
+
+loom {
+    accessWidenerPath = file('src/main/resources/waystonessable.accesswidener')
+    mods {
+        waystonessable { sourceSet sourceSets.main }
+    }
+    runs {
+        client {
+            client()
+            name = 'Waystones: Sable Fabric Client'
+            runDir = 'runs/client'
+        }
+        server {
+            server()
+            name = 'Waystones: Sable Fabric Server'
+            runDir = 'runs/server'
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+
+    implementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
+    // Handles redirect annotation arrays emitted by newer Mixin versions.
+    include(implementation("io.github.llamalad7:mixinextras-fabric:${mixinextras_version}"))
+    implementation "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
+
+    implementation project(':sable')
+
+    compileOnly "dev.ryanhcode.sable-companion:sable-companion-common-1.21.1:${sable_companion_version}"
+    implementation "net.blay09.mods:waystones-fabric:26.1.2.19"
+    implementation "net.blay09.mods:balm-fabric:26.1.2.16"
+    implementation "net.blay09.mods:shogi-api:26.1.2.12"
+    compileOnly rootProject.createFlyDependency
+    compileOnly "org.jspecify:jspecify:1.0.0"
+    compileOnly "com.google.code.findbugs:jsr305:3.0.2"
+}
+
+processResources {
+    def properties = [
+            version                  : project.version,
+            mod_id                   : mod_id,
+            mod_name                 : mod_name,
+            mod_author               : mod_author,
+            description              : project.description,
+            issues                   : issues,
+            license                  : license,
+            java_version             : java_version,
+            minecraft_version        : minecraft_version,
+            fabric_loader_version    : fabric_loader_version,
+            mixinextras_version      : mixinextras_version,
+            fabric_version           : fabric_version,
+            sable_mod_version_range  : sable_mod_version_range,
+            balm_mod_version_range   : balm_mod_version_range,
+            waystones_mod_version    : waystones_mod_version
+    ]
+
+    filesMatching(['fabric.mod.json', '*.mixins.json']) { expand properties }
+    inputs.properties(properties)
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = java_version as int
+    options.compilerArgs.addAll(['-Xmaxerrs', '1000'])
+}
+
+jar {
+    archiveFileName = "WaystonesSable-${minecraft_version}+${project.version}.jar"
+    from(rootProject.file('LICENSE.md')) { rename { 'LICENSE-create-aeronautics.md' } }
+    from(project.file('LICENSE-waystonessable.md')) { rename { 'LICENSE-waystonessable.md' } }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}

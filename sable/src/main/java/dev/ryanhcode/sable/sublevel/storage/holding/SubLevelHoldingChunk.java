@@ -40,6 +40,10 @@ public class SubLevelHoldingChunk {
         return this.loadedHoldingSubLevels.values();
     }
 
+    public void removeHoldingSubLevel(final UUID uniqueId) {
+        this.loadedHoldingSubLevels.remove(uniqueId);
+    }
+
     /**
      * Snatches a sub-level by ID, alongside all of its loading dependencies
      */

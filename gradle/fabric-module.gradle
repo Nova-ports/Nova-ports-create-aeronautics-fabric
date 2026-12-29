@@ -1,5 +1,5 @@
 base {
-    archivesName = "${mod_id}-fabric-${minecraft_version}"
+    archivesName = "${mod_id}-${minecraft_version}"
 }
 
 apply from: rootProject.file('gradle/item-model-compat.gradle')
@@ -100,5 +100,6 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 jar {
+    archiveFileName = "${mod_id}-${minecraft_version}+${project.version}.jar"
     from(rootProject.file('LICENSE.md'))
 }

@@ -15,6 +15,9 @@ import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.storage.WritableLevelData;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ClientLevel.class)
 public abstract class ClientLevelMixin extends Level implements SubLevelContainerHolder {
@@ -39,5 +42,16 @@ public abstract class ClientLevelMixin extends Level implements SubLevelContaine
     @Override
     public SubLevelContainer sable$getPlotContainer() {
         return this.sable$plotContainer;
+    }
+
+    // Never unload plot chunks client-side: vanilla unload stops ticking for
+    // the chunk's entity sections, and plot chunks share ring-buffer slots
+    // with world chunks (modulo view range), so world chunk churn can unload
+    // a plot chunk's sections and make its entities vanish from the client.
+    @Inject(method = "unload", at = @At("HEAD"), cancellable = true)
+    private void sable$keepPlotChunksLoaded(final net.minecraft.world.level.chunk.LevelChunk levelChunk, final CallbackInfo ci) {
+        if (this.sable$plotContainer != null && this.sable$plotContainer.inBounds(levelChunk.getPos())) {
+            ci.cancel();
+        }
     }
 }

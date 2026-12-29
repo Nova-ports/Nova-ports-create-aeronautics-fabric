@@ -19,7 +19,8 @@ dependencies {
     implementation project(':simulated')
     implementation project(':offroad')
 
-    // Runtime dependencies which are not nested in the four-in-one distribution.
+    // Runtime dependencies which are not nested in either distribution mod
+    // (Sable ships standalone; Simulated/Offroad nest inside the bundled jar).
     // Loom's production tasks put these alongside the packaged JAR as real mods.
     productionRuntimeMods "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
     productionRuntimeMods rootProject.createFlyDependency
@@ -40,7 +41,10 @@ dependencies {
     }
 }
 
-def productionBundle = rootProject.tasks.named('build4In1Jar')
+def productionBundle = rootProject.tasks.named('buildBundledJar')
+// Sable evaluates after aeronautics alphabetically; force it first so its jar task exists.
+evaluationDependsOn(':sable')
+def productionSable = project(':sable').tasks.named('jar')
 def productionSmokeJvmArgs = [
         '-Daeronautics.productionSmokeTest=true',
         '-Xmx3G'
@@ -73,9 +77,9 @@ def prepareProductionSmokeRun = { task ->
 
 tasks.register('runProductionServerSmoke', ServerProductionRunTask) {
     group = 'verification'
-    description = 'Starts a dedicated server with the packaged four-in-one JAR, then exits cleanly.'
-    dependsOn(productionBundle)
-    mods.setFrom(productionBundle, configurations.productionRuntimeMods)
+    description = 'Starts a dedicated server with the packaged two-mod distribution (standalone Sable + bundled Aeronautics), then exits cleanly.'
+    dependsOn(productionBundle, productionSable)
+    mods.setFrom(productionBundle, productionSable, configurations.productionRuntimeMods)
     runDir.set(layout.buildDirectory.dir('production-smoke/server'))
     jvmArgs.addAll(productionSmokeJvmArgs)
 
@@ -93,11 +97,24 @@ tasks.register('runProductionServerSmoke', ServerProductionRunTask) {
     doLast { requireProductionSmokeMarker(delegate, 'AERONAUTICS_PRODUCTION_SERVER_SMOKE_OK') }
 }
 
+// Interactive client on the packaged two-mod distribution (standalone Sable +
+// bundled Aeronautics), for manual testing. Unlike the smoke task above it
+// does not set -Daeronautics.productionSmokeTest, so the game stays open.
+tasks.register('runPackagedClient', ClientProductionRunTask) {
+    group = 'verification'
+    description = 'Starts an interactive client with the packaged two-mod distribution (standalone Sable + bundled Aeronautics).'
+    dependsOn(productionBundle, productionSable)
+    mods.setFrom(productionBundle, productionSable, configurations.productionRuntimeMods)
+    // Outside build/ on purpose: gradle clean must not wipe the test world/options.
+    doNotTrackState('Interactive client run directory contains live world saves')
+    runDir.set(layout.projectDirectory.dir('runs/packaged-client'))
+}
+
 tasks.register('runProductionClientSmoke', ClientProductionRunTask) {
     group = 'verification'
-    description = 'Starts a client with the packaged four-in-one JAR, verifies a stable render loop, then exits.'
-    dependsOn(productionBundle)
-    mods.setFrom(productionBundle, configurations.productionRuntimeMods)
+    description = 'Starts a client with the packaged two-mod distribution (standalone Sable + bundled Aeronautics), verifies a stable render loop, then exits.'
+    dependsOn(productionBundle, productionSable)
+    mods.setFrom(productionBundle, productionSable, configurations.productionRuntimeMods)
     runDir.set(layout.buildDirectory.dir('production-smoke/client'))
     jvmArgs.addAll(productionSmokeJvmArgs)
     doFirst { prepareProductionSmokeRun(delegate) }

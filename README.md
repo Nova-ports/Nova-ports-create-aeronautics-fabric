@@ -52,31 +52,40 @@ Crowdin: https://crowdin.com/project/create-aeronautics
 
 ## Fabric project layout
 
-This port targets Minecraft 1.21.11 on Fabric and requires Java 21. Use Fabric Loader 0.18.3 or later,
-Fabric API 0.141.6+1.21.11 or later, Create Fly 6.0.9-5 for 1.21.11,
-Forge Config API Port 21.11.1, and Team Reborn Energy 4.2.0.
+This port targets Minecraft 26.1.2 on Fabric and requires Java 25 (see
+`PORTING-26.1.md` for the full version table). Use Fabric Loader 0.20.1 or
+later, Fabric API 0.155.3+26.1.2 or later, Create Fly 26.1.2-6.0.9-4,
+Forge Config API Port 26.1.5, and Team Reborn Energy 5.0.0.
 
-Each shipped mod is a normal Gradle subproject with its sources under
+Distribution mirrors upstream — **two mods**:
+
+1. **Sable** — the standalone physics library mod (sub-levels on Rapier).
+   Built by `:sable:jar` to `sable/build/libs/Sable-<mc>+<version>.jar`.
+   It carries the sable-companion classes unpacked inside it, like upstream.
+2. **Create Aeronautics** — the bundled mod: Aeronautics is the outer jar,
+   Simulated and Offroad are Fabric nested JARs inside it. It depends on
+   Sable and Create (Create Fly here) as normal mods, exactly like upstream.
+
+Each mod is a normal Gradle subproject with its sources under
 `<mod>/src/main`, and generated data under `<mod>/src/generated`:
 
-- `sable`
-- `simulated`
-- `offroad`
-- `aeronautics`
+- `sable` — mod 1 above, sources only used by the other mods at compile time
+- `simulated` — nested inside the Aeronautics bundle
+- `offroad` — nested inside the Aeronautics bundle
+- `aeronautics` — outer jar of the bundle
 
-Build the four standalone Fabric JARs with:
-
-```shell
-./gradlew build
-```
-
-To produce one distributable JAR containing all four mods as Fabric nested JARs, run:
+Build both distributable mods with:
 
 ```shell
-./gradlew build4In1Jar
+./gradlew buildMods
 ```
 
-The combined artifact is written to `build/libs/`. This task is separate from the normal build.
+`buildMods` runs `:sable:jar` and `buildBundledJar`. The bundled artifact
+(`Aeronautics-<mc>+<version>.jar`) is written to `build/libs/`; these tasks
+are separate from the normal `build`.
+
+Versioning is ours, clean slate: `<Mod>-<minecraft_version>+<mod_version>`
+(starting at `1.0.0`); the last number grows with every edit/fix.
 
 ## Ponder port tests
 
@@ -91,7 +100,7 @@ Run the complete suite with:
 ./gradlew :aeronautics:runGameTest
 ```
 
-A normal `build`, `assemble`, or `build4In1Jar` does not run the in-game suite. GameTests are
+A normal `build`, `assemble`, or `buildMods` does not run the in-game suite. GameTests are
 explicit so packaging is never followed by a forced Minecraft test launch.
 
 A non-zero exit means at least one reference no longer builds identically on the port. The server

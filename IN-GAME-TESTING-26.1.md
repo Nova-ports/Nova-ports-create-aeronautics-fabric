@@ -15,11 +15,13 @@ what it exercises, so a failure points at the right place.
 
 ```sh
 export JAVA_HOME=/c/Users/akrsc/AppData/Roaming/PrismLauncher/java/java-runtime-epsilon
-./gradlew build4In1Jar
+./gradlew buildMods
 ```
 
-Output: `build/libs/create-aeronautics-4in1-fabric-26.1.2-1.3.0.jar`.
-It bundles Sable, Simulated, Offroad and Aeronautics.
+Outputs (the two distribution mods, as upstream):
+`build/libs/Aeronautics-26.1.2+<version>.jar` (bundles
+Simulated, Offroad and Aeronautics) and
+`sable/build/libs/Sable-26.1.2+<version>.jar` (standalone Sable).
 
 ### 0.2 Make a Prism Launcher instance
 
@@ -28,7 +30,8 @@ It bundles Sable, Simulated, Offroad and Aeronautics.
 
 | Mod | Version | Where |
 |---|---|---|
-| Create Aeronautics 4-in-1 | 26.1.2-1.3.0 | `build/libs/` (step 0.1) |
+| Create Aeronautics (bundled) | 26.1.2-<version> | `build/libs/` (step 0.1) |
+| Sable | <version> | `sable/build/libs/` (step 0.1) |
 | Create Fly | 26.1.2-6.0.9-4 | `../Create-Fly/build/libs/create-fly-26.1.2-6.0.9-4.jar` |
 | Fabric API | 0.155.3+26.1.2 | Modrinth |
 | Forge Config API Port | 26.1.5 | Modrinth |

@@ -28,7 +28,7 @@ jobs:
       - name: Make Gradle Wrapper Executable
         run: chmod +x ./gradlew
       - name: Compile and build distribution artifact
-        run: ./gradlew build build4In1Jar --stacktrace
+        run: ./gradlew build buildMods --stacktrace
       - name: Smoke-test packaged artifact on a dedicated server
         shell: bash
         run: |
@@ -49,7 +49,8 @@ jobs:
         with:
           name: ci-artifacts
           path: |
-            build/libs/create-aeronautics-4in1-*.jar
+            build/libs/Aeronautics-*.jar
+            sable/build/libs/Sable-*.jar
             server-smoke.log
             client-smoke.log
             aeronautics/build/production-smoke/*/logs/*.log

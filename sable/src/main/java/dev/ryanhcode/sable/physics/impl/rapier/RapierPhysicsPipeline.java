@@ -478,7 +478,16 @@ public class RapierPhysicsPipeline implements PhysicsPipeline {
         this.assertBodyValid(body);
 
         final Vector3dc centerOfMass = body.getMassTracker().getCenterOfMass();
-        Rapier3D.applyForce(this.scene.handle(), Rapier3D.getID(body), position.x() - centerOfMass.x(), position.y() - centerOfMass.y(), position.z() - centerOfMass.z(), force.x(), force.y(), force.z(), true);
+        final double dx = position.x() - centerOfMass.x();
+        final double dy = position.y() - centerOfMass.y();
+        final double dz = position.z() - centerOfMass.z();
+        // A position millions of blocks from the center of mass means the
+        // caller mixed plot/world frames; the resulting torque would destroy
+        // the body. Skip such impulses instead of corrupting the sub-level.
+        if (!Double.isFinite(dx + dy + dz) || dx * dx + dy * dy + dz * dz > 1.0E6) {
+            return;
+        }
+        Rapier3D.applyForce(this.scene.handle(), Rapier3D.getID(body), dx, dy, dz, force.x(), force.y(), force.z(), true);
     }
 
     /**

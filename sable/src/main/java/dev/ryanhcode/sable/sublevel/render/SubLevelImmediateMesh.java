@@ -71,14 +71,15 @@ public final class SubLevelImmediateMesh {
      */
     public void replay(final Matrix4f transformation, final Vector3dc rotationPoint, final SubLevelLightVertexConsumerProvider buffers) {
         // Subtract in double precision first; plot coordinates are tens of millions of blocks out.
-        final Matrix4f pose = new Matrix4f(transformation).translate(
+        // Render thread only, replays run one at a time: reuse the scratch matrices/vectors.
+        final Matrix4f pose = POSE_SCRATCH.set(transformation).translate(
                 (float) (this.minX - rotationPoint.x()),
                 (float) (this.minY - rotationPoint.y()),
                 (float) (this.minZ - rotationPoint.z())
         );
-        final Matrix3f normalMatrix = pose.normal(new Matrix3f());
-        final Vector3f position = new Vector3f();
-        final Vector3f normal = new Vector3f();
+        final Matrix3f normalMatrix = pose.normal(NORMAL_SCRATCH);
+        final Vector3f position = POSITION_SCRATCH;
+        final Vector3f normal = NORMAL_VECTOR_SCRATCH;
 
         for (final Map.Entry<ChunkSectionLayer, Recorder> entry : this.layers.entrySet()) {
             final Recorder recorder = entry.getValue();
@@ -124,6 +125,10 @@ public final class SubLevelImmediateMesh {
 
     // Render thread only; replays run one at a time.
     private static int[] physicalLightScratch = new int[0];
+    private static final Matrix4f POSE_SCRATCH = new Matrix4f();
+    private static final Matrix3f NORMAL_SCRATCH = new Matrix3f();
+    private static final Vector3f POSITION_SCRATCH = new Vector3f();
+    private static final Vector3f NORMAL_VECTOR_SCRATCH = new Vector3f();
 
     /**
      * Captures vertices as the model renderer emits them. Each setter fills in the vertex most

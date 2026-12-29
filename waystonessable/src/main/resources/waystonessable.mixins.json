@@ -1,0 +1,22 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.sshakusora.waystonessable.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "minecraft.EntityTeleportArrivalMixin",
+    "minecraft.EntityTickMixin",
+    "minecraft.MinecraftServerMixin",
+    "sable.ServerboundMovePlayerPacketMixin",
+    "sable.SubLevelHoldingChunkAccessor",
+    "sable.HoldingSubLevelMixin",
+    "sable.SubLevelHoldingChunkMixin",
+    "sable.SubLevelHoldingChunkMapAccessor",
+    "sable.SubLevelHoldingChunkMapMixin",
+    "sable.SubLevelStorageMixin",
+    "sable.SubLevelAssemblyHelperMixin",
+    "sable.SubLevelTrackingSystemMixin",
+    "waystones.WaystoneTeleportContextImplAccessorMixin",
+    "waystones.WaystoneTeleportContextDistanceMixin"
+  ]
+}

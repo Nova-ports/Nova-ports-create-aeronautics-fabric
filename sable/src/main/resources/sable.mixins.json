@@ -63,7 +63,8 @@
         "sublevel_sounds.SoundEngineMixin",
         "toast.IntegratedServerMixin",
         "world_border.ClientLevelMixin",
-        "compatibility.entity_model_features.EMFLODHandlerMixin"
+        "compatibility.entity_model_features.EMFLODHandlerMixin",
+        "compatibility.jade.RayTracingMixin"
     ],
     "mixins": [
         "world_upgrade.DimensionStorageFileFixMixin",

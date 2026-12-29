@@ -7,6 +7,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.AttackRange;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -43,6 +45,28 @@ public abstract class PlayerMixin extends LivingEntity {
             final boolean closeEnough = (new AABB(pos)).distanceToSqr(eyePos) < rangeWithSlop * rangeWithSlop;
 
             if (closeEnough) cir.setReturnValue(true);
+        }
+    }
+
+    // mc26.1: attack validation moved from a plain distance check to
+    // isWithinAttackRange -> AttackRange.isInRange, which measures the raw
+    // eye-to-AABB distance. Plot AABBs sit millions of blocks from the world
+    // eye, so every attack on plot entities (item frames, diagrams, ...)
+    // was silently rejected while right-click interaction still worked.
+    @Inject(method = "isWithinAttackRange", at = @At("HEAD"), cancellable = true)
+    private void sable$canAttackEntity(final ItemStack weaponItem, final AABB aabb, final double slop, final CallbackInfoReturnable<Boolean> cir) {
+        final SubLevel subLevel = Sable.HELPER.getContaining(this.level(), aabb.getBottomCenter());
+
+        if (subLevel != null) {
+            final AttackRange attackRange = this.getAttackRangeWith(weaponItem);
+            final Vec3 eyePos = subLevel.logicalPose().transformPositionInverse(this.getEyePosition());
+            final double distance = Math.sqrt(aabb.distanceToSqr(eyePos));
+            final double minReach = attackRange.effectiveMinRange(this) - attackRange.hitboxMargin() - slop;
+            final double maxReach = attackRange.effectiveMaxRange(this) + attackRange.hitboxMargin() + slop;
+
+            if (distance >= minReach && distance <= maxReach) {
+                cir.setReturnValue(true);
+            }
         }
     }
 

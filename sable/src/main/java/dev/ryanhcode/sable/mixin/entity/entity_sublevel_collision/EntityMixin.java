@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.ryanhcode.sable.ActiveSableCompanion;
 import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.api.entity.EntitySubLevelUtil;
 import dev.ryanhcode.sable.api.SubLevelHelper;
 import dev.ryanhcode.sable.companion.math.BoundingBox3d;
 import dev.ryanhcode.sable.companion.math.JOMLConversion;
@@ -74,6 +75,10 @@ public abstract class EntityMixin implements EntityMovementExtension {
     @Unique
     private SubLevelEntityCollision.CollisionInfo sable$collisionInfo = null;
 
+
+
+
+
     @Shadow
     protected abstract Vec3 collide(Vec3 vec3);
 
@@ -106,6 +111,14 @@ public abstract class EntityMixin implements EntityMovementExtension {
     // PORT-NOTE(mc26.1): Block.updateEntityAfterFallOn was renamed updateEntityMovementAfterFallOn.
     @WrapOperation(method = "move(Lnet/minecraft/world/entity/MoverType;Lnet/minecraft/world/phys/Vec3;)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/block/Block;updateEntityMovementAfterFallOn(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/world/entity/Entity;)V"))
     public void updateEntityAfterFallOn(final Block instance, final BlockGetter arg, final Entity arg2, final Operation<Void> original) {
+        if (this.sable$collisionInfo.verticalCollisionBelow && this.getDeltaMovement().y > 0.0) {
+            return;
+        }
+
+        if (this.sable$collisionInfo.verticalCollision && !this.sable$collisionInfo.verticalCollisionBelow && this.getDeltaMovement().y < 0.0) {
+            return;
+        }
+
         if (!this.verticalCollision) {
             return;
         }
@@ -232,9 +245,12 @@ public abstract class EntityMixin implements EntityMovementExtension {
 //                if (this.sable$trackStartUpDirection == null) this.sable$trackStartUpDirection = new Vector3d();
 //                this.sable$trackStartUpDirection.set(this.sable$collisionInfo.trackingLocalUpDirection);
 //            }
-        } else if (!(entity instanceof ServerPlayer)) {
-            this.sable$trackingSubLevel = null;
         }
+        // mc26.1: do not drop tracking on a single no-contact tick. Resting
+        // contact flickers verticalCollisionBelow every tick (gravity micro-
+        // penetration), and dropping tracking here flips the entity into plot
+        // residency, after which the client physics falls through the deck
+        // and the entity vanishes. Tracking is cleared by distance in tick.
 
 //        if (this.sable$trackingSubLevel == null) {
 //            this.sable$trackStartUpDirection = null;
@@ -323,15 +339,27 @@ public abstract class EntityMixin implements EntityMovementExtension {
         }
 
         if (this.sable$trackingSubLevel != null) {
-            if (this.sable$trackingSubLevel.isRemoved())
+            if (this.sable$trackingSubLevel.isRemoved()) {
                 this.sable$trackingSubLevel = null;
+            } else {
+                // Clear stale tracking only once well clear of the sub-level's
+                // world bounds (e.g. the entity left the deck for good).
+                final dev.ryanhcode.sable.companion.math.BoundingBox3dc bounds = this.sable$trackingSubLevel.boundingBox();
+                if (this.position.x < bounds.minX() - 8.0 || this.position.x > bounds.maxX() + 8.0
+                        || this.position.y < bounds.minY() - 8.0 || this.position.y > bounds.maxY() + 8.0
+                        || this.position.z < bounds.minZ() - 8.0 || this.position.z > bounds.maxZ() + 8.0) {
+                    this.sable$trackingSubLevel = null;
+                }
+            }
         }
 
-        // Destroy us if we're in #sable:destroy_when_leaving_plot and we've left the plot
+        // Entities leaving the plot (pushed off the deck) transition into the
+        // world instead of falling through plot space forever: kick them out
+        // through the sub-level pose once their bounds leave the plot volume.
         if (containingSubLevel != null) {
             if (!this.getBoundingBox().intersects(containingSubLevel.getPlot().getBoundingBox().toAABB().inflate(1.0)) && this.getType().builtInRegistryHolder().is(SableTags.DESTROY_WHEN_LEAVING_PLOT)) {
-                if (this.level() instanceof ServerLevel serverLevel) {
-                    this.kill(serverLevel);
+                if (this.level() instanceof ServerLevel) {
+                    EntitySubLevelUtil.kickEntity(containingSubLevel, (Entity) (Object) this);
                 }
             }
         }

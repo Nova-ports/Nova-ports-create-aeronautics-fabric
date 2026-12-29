@@ -205,8 +205,7 @@ public class PhysicsStaffClientHandler {
     }
 
     private boolean isLocked(final SubLevel subLevel) {
-        final List<UUID> locks = this.locks.get(subLevel.getLevel().dimension());
-        return locks.contains(subLevel.getUniqueId());
+        return this.getLocks(subLevel.getLevel()).contains(subLevel.getUniqueId());
     }
 
     public void tick() {
@@ -427,7 +426,9 @@ public class PhysicsStaffClientHandler {
     }
 
     protected List<UUID> getLocks(final Level level) {
-        return this.locks.get(level.dimension());
+        // No locks packet for this dimension yet (e.g. staff held before the
+        // server sent the first lock list): treat as no locks, not null.
+        return this.locks.getOrDefault(level.dimension(), List.of());
     }
 
     public ClientDragSession getDragSession() {

@@ -23,11 +23,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
       - name: Make Gradle Wrapper Executable
         run: chmod +x ./gradlew
-      - name: Build four-in-one Fabric JAR
-        run: ./gradlew build4In1Jar
-      - name: Upload four-in-one JAR
+      - name: Build the two distribution mods
+        run: ./gradlew buildMods
+      - name: Upload distribution JARs
         uses: actions/upload-artifact@v4
         with:
-          name: create-aeronautics-4in1
-          path: build/libs/create-aeronautics-4in1-*.jar
+          name: create-aeronautics-distribution
+          path: |
+            build/libs/Aeronautics-*.jar
+            sable/build/libs/Sable-*.jar
           if-no-files-found: error

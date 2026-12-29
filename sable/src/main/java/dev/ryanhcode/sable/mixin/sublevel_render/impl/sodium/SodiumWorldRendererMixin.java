@@ -33,6 +33,7 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.block.BlockQuadOutput;
 import net.minecraft.client.renderer.block.BlockStateModelSet;
+import net.minecraft.client.renderer.block.FluidRenderer;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
@@ -45,6 +46,7 @@ import net.minecraft.server.level.BlockDestructionProgress;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3dc;
@@ -246,6 +248,12 @@ public abstract class SodiumWorldRendererMixin {
                         continue;
                     }
 
+                    // Most block entities have no immediate renderer; skip the pose
+                    // push/translate and the light sample for those entirely.
+                    if (!SubLevelBlockEntityRenderRegistry.hasRenderer(blockEntity.getType())) {
+                        continue;
+                    }
+
                     if (mainCameraPass && blockEntityPass.sable$hasQueuedKinetic(blockEntity)) {
                         // The normal dispatcher will submit it with the plot transform and
                         // any breaking overlay. Keep the immediate fallback for views
@@ -299,12 +307,22 @@ public abstract class SodiumWorldRendererMixin {
                 putBakedQuad(poseStack, mesh.recorder(quad.materialInfo().layer()), x, y, z, quad, instance);
         final BlockQuadOutput solidQuadOutput = (x, y, z, quad, instance) ->
                 putBakedQuad(poseStack, mesh.recorder(ChunkSectionLayer.SOLID), x, y, z, quad, instance);
+        // Fluids have no block model; tesselate them into the mesh as well, or
+        // water/lava on sub-levels never renders through this path. The fluid
+        // renderer emits absolute plot coordinates, so record them relative to
+        // the mesh origin like block quads.
+        final FluidRenderer fluidRenderer = new FluidRenderer(Minecraft.getInstance().getModelManager().getFluidStateModelSet());
+        final FluidRenderer.Output fluidOutput = layer -> new OriginRelativeVertexConsumer(mesh.recorder(layer), origin);
 
         for (final BlockPos blockPos : BlockPos.betweenClosed(
                 bounds.minX(), bounds.minY(), bounds.minZ(),
                 bounds.maxX(), bounds.maxY(), bounds.maxZ())) {
             BlockState blockState = this.level.getBlockState(blockPos);
-            if (blockState.isAir() || blockState.getRenderShape() != RenderShape.MODEL) {
+            final FluidState fluidState = blockState.getFluidState();
+            if (blockState.getRenderShape() != RenderShape.MODEL) {
+                if (!fluidState.isEmpty()) {
+                    fluidRenderer.tesselate(this.level, blockPos, fluidOutput, blockState, fluidState);
+                }
                 continue;
             }
             if (SubLevelCogwheelRenderPolicy.isStandaloneKinetic(blockState)) {
@@ -335,9 +353,75 @@ public abstract class SodiumWorldRendererMixin {
                     blockModels.get(blockState),
                     blockState.getSeed(blockPos)
             );
+            if (!fluidState.isEmpty()) {
+                fluidRenderer.tesselate(this.level, blockPos, fluidOutput, blockState, fluidState);
+            }
             poseStack.popPose();
         }
         return mesh;
+    }
+
+    /** Forwards vertices to a mesh recorder, shifted relative to the mesh origin (in double precision: plot coordinates overflow float precision). */
+    private static final class OriginRelativeVertexConsumer implements VertexConsumer {
+        private final VertexConsumer delegate;
+        private final double originX;
+        private final double originY;
+        private final double originZ;
+
+        OriginRelativeVertexConsumer(final VertexConsumer delegate, final BlockPos origin) {
+            this.delegate = delegate;
+            this.originX = origin.getX();
+            this.originY = origin.getY();
+            this.originZ = origin.getZ();
+        }
+
+        @Override
+        public VertexConsumer addVertex(final float x, final float y, final float z) {
+            this.delegate.addVertex((float) (x - this.originX), (float) (y - this.originY), (float) (z - this.originZ));
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setColor(final int red, final int green, final int blue, final int alpha) {
+            this.delegate.setColor(red, green, blue, alpha);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setColor(final int color) {
+            this.delegate.setColor(color);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv(final float u, final float v) {
+            this.delegate.setUv(u, v);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv1(final int u, final int v) {
+            this.delegate.setUv1(u, v);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv2(final int u, final int v) {
+            this.delegate.setUv2(u, v);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setNormal(final float x, final float y, final float z) {
+            this.delegate.setNormal(x, y, z);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setLineWidth(final float width) {
+            this.delegate.setLineWidth(width);
+            return this;
+        }
     }
 
     private static void putBakedQuad(

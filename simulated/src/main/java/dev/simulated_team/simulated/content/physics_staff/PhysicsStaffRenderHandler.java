@@ -273,6 +273,9 @@ public class PhysicsStaffRenderHandler {
         final Minecraft client = Minecraft.getInstance();
         final List<UUID> locks = SimulatedClient.PHYSICS_STAFF_CLIENT_HANDLER.getLocks(level);
         final SubLevelContainer container = SubLevelContainer.getContainer(level);
+        if (container == null) {
+            return;
+        }
 
         for (final UUID lock : locks) {
             final SubLevel subLevel = container.getSubLevel(lock);

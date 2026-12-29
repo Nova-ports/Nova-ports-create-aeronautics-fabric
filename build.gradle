@@ -52,14 +52,19 @@ configureModProject(project(':sable'), 'sable')
 configureModProject(project(':simulated'), 'simulated')
 configureModProject(project(':offroad'), 'offroad')
 configureModProject(project(':aeronautics'), 'aeronautics')
+configureModProject(project(':waystonessable'), 'waystonessable')
 
-def bundledModuleNames = ['sable', 'simulated', 'offroad']
+// Distribution mirrors upstream: two mods.
+//   1. Sable            - standalone physics library mod (":sable:jar").
+//   2. Create Aeronautics - bundled mod: aeronautics outer, simulated + offroad nested.
+// Aeronautics declares sable as a normal dependency, exactly like upstream.
+def bundledModuleNames = ['simulated', 'offroad']
 def aeronauticsMetadata = project(':aeronautics').layout.buildDirectory.file('resources/main/fabric.mod.json')
-def bundledMetadata = layout.buildDirectory.file('generated/4in1/fabric.mod.json')
+def bundledMetadata = layout.buildDirectory.file('generated/bundled/fabric.mod.json')
 
-def generate4In1Metadata = tasks.register('generate4In1Metadata') {
+def generateBundledMetadata = tasks.register('generateBundledMetadata') {
     group = 'build'
-    description = 'Generates Fabric metadata for the optional four-mod bundle.'
+    description = 'Generates Fabric metadata for the bundled Create Aeronautics mod.'
     dependsOn ':aeronautics:processResources'
     inputs.file(aeronauticsMetadata)
     inputs.property('nestedModules', bundledModuleNames)
@@ -82,13 +87,13 @@ def generate4In1Metadata = tasks.register('generate4In1Metadata') {
     }
 }
 
-tasks.register('build4In1Jar', Jar) {
+tasks.register('buildBundledJar', Jar) {
     group = 'build'
-    description = 'Builds one Fabric JAR containing Sable, Simulated, Offroad, and Aeronautics.'
-    dependsOn generate4In1Metadata
-    dependsOn ':sable:jar', ':simulated:jar', ':offroad:jar', ':aeronautics:jar'
+    description = 'Builds the bundled Create Aeronautics Fabric JAR (Aeronautics outer; Simulated and Offroad nested). Ships alongside the standalone Sable mod.'
+    dependsOn generateBundledMetadata
+    dependsOn ':simulated:jar', ':offroad:jar', ':aeronautics:jar'
 
-    archiveFileName = "create-aeronautics-4in1-fabric-${minecraft_version}-${mod_version}.jar"
+    archiveFileName = "Aeronautics-${minecraft_version}+${mod_version}.jar"
     destinationDirectory = layout.buildDirectory.dir('libs')
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     preserveFileTimestamps = false
@@ -110,4 +115,11 @@ tasks.register('build4In1Jar', Jar) {
             rename { "${moduleName}.jar" }
         }
     }
+}
+
+// The distributable mods: standalone Sable + bundled Create Aeronautics + Waystones: Sable addon.
+tasks.register('buildMods') {
+    group = 'build'
+    description = 'Builds the distributable mods: standalone Sable, bundled Create Aeronautics, and the Waystones: Sable addon.'
+    dependsOn ':sable:jar', 'buildBundledJar', ':waystonessable:jar'
 }

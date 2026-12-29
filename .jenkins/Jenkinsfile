@@ -28,8 +28,8 @@ pipeline {
         }
         stage('Bundle') {
             steps {
-                echo 'Building four-in-one Fabric JAR'
-                sh './gradlew build4In1Jar'
+                echo 'Building the two distribution mods (standalone Sable + bundled Create Aeronautics)'
+                sh './gradlew buildMods'
             }
         }
     }

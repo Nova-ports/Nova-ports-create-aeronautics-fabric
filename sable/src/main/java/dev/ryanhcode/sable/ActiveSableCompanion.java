@@ -110,7 +110,9 @@ public class ActiveSableCompanion implements SableCompanion {
 
     @Override
     public @Nullable SubLevel getContaining(final Entity entity) {
-        final ChunkPos chunkPos = entity.chunkPosition();
+        // mc26.1 caches chunkPosition and super-raw moves can leave it stale;
+        // derive it from the live position instead.
+        final ChunkPos chunkPos = ChunkPos.containing(net.minecraft.core.BlockPos.containing(entity.position()));
         return this.getContaining(entity.level(), chunkPos.x(), chunkPos.z());
     }
 

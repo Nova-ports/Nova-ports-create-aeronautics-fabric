@@ -17,14 +17,20 @@ import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.network.protocol.game.ClientboundMoveMinecartPacket;
 import net.minecraft.world.entity.PositionMoveRotation;
 import net.minecraft.world.entity.Relative;
+import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
+import net.minecraft.world.entity.vehicle.minecart.NewMinecartBehavior;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
@@ -56,6 +62,50 @@ public abstract class ClientPacketListenerMixin {
 
         return this.sable$lerp(entity, newValues.position(), newValues.yRot(), newValues.xRot(), SABLE$DEFAULT_LERP_STEPS, true, actuallyInSubLevel,
                 () -> original.call(change, relatives, entity, interpolate));
+    }
+
+    // mc26.1: the position-only overload delegates to the Optional-based final
+    // method, bypassing the three-arg wrap above and arming the entity's
+    // InterpolationHandler (boats/minecarts) toward raw plot coordinates.
+    // mc26.1: minecart lerp steps carry server (world) positions for tracked
+    // minecarts, while the client entity now lives in plot coordinates. The
+    // behavior interpolates between the two spaces and the minecart renders
+    // millions of blocks away. Rewrite steps into plot space on receipt.
+    @org.spongepowered.asm.mixin.injection.Redirect(method = "handleMinecartAlongTrack", at = @At(value = "INVOKE", target = "Ljava/util/List;addAll(Ljava/util/Collection;)Z"))
+    private boolean sable$transformMinecartSteps(final List<NewMinecartBehavior.MinecartStep> list,
+                                                 final Collection<NewMinecartBehavior.MinecartStep> steps,
+                                                 @Local(argsOnly = true) final ClientboundMoveMinecartPacket packet) {
+        final Entity entity = this.level.getEntity(packet.entityId());
+        if (!(entity instanceof AbstractMinecart)) {
+            return list.addAll(steps);
+        }
+        final SubLevel subLevel = Sable.HELPER.getContaining(this.level, entity.position());
+        if (subLevel == null) {
+            return list.addAll(steps);
+        }
+        final List<NewMinecartBehavior.MinecartStep> transformed = new ArrayList<>(steps.size());
+        for (final NewMinecartBehavior.MinecartStep step : steps) {
+            final Vec3 pos = step.position();
+            final Vec3 localPos = Sable.HELPER.getContaining(this.level, pos) == subLevel
+                    ? pos
+                    : subLevel.logicalPose().transformPositionInverse(pos);
+            final Vec3 localMovement = subLevel.logicalPose().transformNormalInverse(step.movement());
+            transformed.add(new NewMinecartBehavior.MinecartStep(localPos, localMovement, step.yRot(), step.xRot(), step.weight()));
+        }
+        return list.addAll(transformed);
+    }
+
+    @WrapOperation(method = "handleMoveEntity", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;moveOrInterpolateTo(Lnet/minecraft/world/phys/Vec3;)V"))
+    private void sable$handleMoveEntityPosOnly(final Entity instance,
+                                               final Vec3 target,
+                                               final Operation<Void> original,
+                                               @Local(argsOnly = true) final ClientboundMoveEntityPacket packet) {
+        final boolean actuallyInSubLevel = (Object) packet instanceof final PacketActuallyInSubLevelExtension extension && extension.sable$isActuallyInSubLevel();
+
+        this.sable$lerp(instance, target, instance.getYRot(), instance.getXRot(), SABLE$DEFAULT_LERP_STEPS, false, actuallyInSubLevel, () -> {
+            original.call(instance, target);
+            return false;
+        });
     }
 
     @WrapOperation(method = "handleMoveEntity", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;moveOrInterpolateTo(Lnet/minecraft/world/phys/Vec3;FF)V"))
@@ -138,6 +188,10 @@ public abstract class ClientPacketListenerMixin {
             return true;
         }
 
+
+
+
+
         if (subLevel != null && !actuallyInSubLevel) {
             if (!(entity instanceof LivingEntity)) {
                 pos = subLevel.logicalPose().transformPosition(pos);
@@ -165,10 +219,16 @@ public abstract class ClientPacketListenerMixin {
         } else {
             final SubLevel existingSubLevel = Sable.HELPER.getContaining(this.level, entity.position());
 
+            boolean converted = false;
             if (subLevel != null && actuallyInSubLevel && existingSubLevel != subLevel) {
                 entity.setPos(subLevel.logicalPose().transformPositionInverse(entity.position()));
+                converted = true;
             } else if (existingSubLevel != null && subLevel == null) {
                 entity.setPos(existingSubLevel.logicalPose().transformPosition(entity.position()));
+                converted = true;
+            }
+            if (converted && entity.getInterpolation() != null) {
+                entity.getInterpolation().cancel();
             }
 
             final boolean result = vanillaCall.getAsBoolean();

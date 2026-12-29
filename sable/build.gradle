@@ -4,7 +4,7 @@ plugins {
 }
 
 base {
-    archivesName = "sable-fabric-${minecraft_version}"
+    archivesName = "Sable-${minecraft_version}"
 }
 
 java {
@@ -77,6 +77,7 @@ dependencies {
     include(implementation("io.github.llamalad7:mixinextras-fabric:${mixinextras_version}"))
     implementation "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
     compileOnly "maven.modrinth:sodium:${sodium_version}"
+    compileOnly "maven.modrinth:jade:26.1.11+fabric"
     compileOnly("maven.modrinth:scalablelux:${scalablelux_version}") {
         transitive = false
     }
@@ -126,6 +127,7 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 jar {
+    archiveFileName = "Sable-${minecraft_version}+${project.version}.jar"
     from(rootProject.file('LICENSE.md')) { rename { 'LICENSE-aeronautics.md' } }
     from(project.file('LICENSE.md')) { rename { 'LICENSE-sable.md' } }
     from({ configurations.sableCompanionRuntimeCompat.collect { zipTree(it) } }) {

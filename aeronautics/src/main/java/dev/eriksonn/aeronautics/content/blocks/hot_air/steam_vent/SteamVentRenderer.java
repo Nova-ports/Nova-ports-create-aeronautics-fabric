@@ -21,6 +21,12 @@ public class SteamVentRenderer extends SmartBlockEntityRenderer<SteamVentBlockEn
         super(context);
     }
 
+    // The translucent jet layer appears only while the emitter has gas to show.
+    @Override
+    protected Object layerCacheDiscriminator(final SteamVentBlockEntity blockEntity, final float partialTicks) {
+        return blockEntity.getRenderHandler().getAlpha(partialTicks) > 2 ? "jet" : "idle";
+    }
+
     @Override
     protected void renderSafe(final SteamVentBlockEntity blockEntity, final float partialTicks, final PoseStack ms, final MultiBufferSource buffer, final int light, final int overlay) {
         super.renderSafe(blockEntity, partialTicks, ms, buffer, light, overlay);

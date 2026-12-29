@@ -33,6 +33,18 @@ public class HotAirBurnerRenderer extends SmartBlockEntityRenderer<HotAirBurnerB
         super(context);
     }
 
+    // The flame layer appears only with signal and outside shadow passes, and
+    // switches to the Iris composite layer under a shader pack; none of that is
+    // in the block state, so key the layer cache by it.
+    @Override
+    protected Object layerCacheDiscriminator(final HotAirBurnerBlockEntity be, final float partialTicks) {
+        if (be.getSignalStrength() <= 0 || OptionalShaderMods.isRenderingShadowPass()) {
+            return "no-flame";
+        }
+        return OptionalShaderMods.isShaderPackActive()
+                && IrisBurnerFlameRenderQueue.isCollectingWorldFrame() ? "iris" : "plain";
+    }
+
     @Override
     protected void renderSafe(final HotAirBurnerBlockEntity be, final float partialTicks, final PoseStack ms, final MultiBufferSource buffer, final int light, final int overlay) {
         final float signalStrength = Math.max(0, be.getSignalStrength() / 15F);

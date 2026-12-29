@@ -67,7 +67,32 @@ public class ChunkMapMixin {
         final LevelPlot plot = container.getPlot(new ChunkPos(x, z));
         if (plot != null) {
             final ServerSubLevel subLevel = (ServerSubLevel) plot.getSubLevel();
-            return subLevel.getTrackingPlayers().contains(serverPlayer.getGameProfile().id());
+            if (subLevel.getTrackingPlayers().contains(serverPlayer.getGameProfile().id())) {
+                return true;
+            }
+            // mc26.1: entities leaving a sub-level (pushed off the deck, knocked
+            // out of tracking by a lost collision) keep plot chunk coordinates
+            // server-side. Membership-only tracking then untracks them forever:
+            // the server sends a remove packet and the client entity is gone
+            // until relog, even though the entity still exists in the world.
+            // Keep tracking plot entities for any player near the sub-level's
+            // world bounds so transitions out of the plot stay tracked.
+            final double range = dev.ryanhcode.sable.SableConfig.SUB_LEVEL_TRACKING_RANGE.getAsDouble();
+            final dev.ryanhcode.sable.companion.math.BoundingBox3dc bounds = subLevel.boundingBox();
+            final net.minecraft.world.phys.Vec3 playerPos = serverPlayer.position();
+            return playerPos.x >= bounds.minX() - range && playerPos.x <= bounds.maxX() + range
+                    && playerPos.y >= bounds.minY() - range && playerPos.y <= bounds.maxY() + range
+                    && playerPos.z >= bounds.minZ() - range && playerPos.z <= bounds.maxZ() + range;
+        }
+
+        // mc26.1: vanilla untracks entities in chunks whose packets are still
+        // pending, which flaps constantly while the player moves (chunk loads
+        // churn around the player). Entities near the player - boats and items
+        // that fell off a sub-level live in world chunks - repeatedly vanish
+        // until relog. If the chunk is inside the player's tracking view, keep
+        // tracking regardless of pending state.
+        if (!original && serverPlayer.getChunkTrackingView().contains(x, z)) {
+            return true;
         }
 
         return original;

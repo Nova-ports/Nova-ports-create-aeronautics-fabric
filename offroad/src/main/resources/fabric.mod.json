@@ -6,6 +6,7 @@
   "description": "${description}",
   "authors": ["${mod_author}"],
   "license": "${license}",
+  "icon": "icon.png",
   "environment": "*",
   "entrypoints": {
     "main": ["dev.ryanhcode.offroad.fabric.OffroadFabric"],

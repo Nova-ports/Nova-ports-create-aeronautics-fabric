@@ -140,7 +140,14 @@ public abstract class EntityRendererMixin {
                 aABB = new AABB(entity.getX() - 2.0, entity.getY() - 2.0, entity.getZ() - 2.0, entity.getX() + 2.0, entity.getY() + 2.0, entity.getZ() + 2.0);
             }
 
-            aABB = aABB.move(positionInterpolated.subtract(entity.position()));
+            // mc26.1: after a packet flips the entity between world and plot
+            // coordinates, the interpolated eye position mixes both spaces and
+            // produces a garbage offset tens of millions of blocks off, culling
+            // the entity permanently. Ignore implausible offsets.
+            final Vec3 interpolatedDelta = positionInterpolated.subtract(entity.position());
+            if (interpolatedDelta.lengthSqr() < 10000.0) {
+                aABB = aABB.move(interpolatedDelta);
+            }
 
             if (frustum.isVisible(aABB)) {
                 cir.setReturnValue(true);

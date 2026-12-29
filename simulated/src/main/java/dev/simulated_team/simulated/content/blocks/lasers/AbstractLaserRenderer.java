@@ -35,7 +35,7 @@ public abstract class AbstractLaserRenderer<T extends AbstractLaserBlockEntity> 
     protected void renderSafe(final T blockEntity, final float partialTicks, final PoseStack pose, final MultiBufferSource buffer, final int light, final int overlay) {
         super.renderSafe(blockEntity, partialTicks, pose, buffer, light, overlay);
 
-        final LaserBehaviour laser = blockEntity.getAllBehaviours().stream().filter(behaviour -> behaviour instanceof LaserBehaviour).map(behaviour -> (LaserBehaviour) behaviour).findFirst().orElse(null);
+        final LaserBehaviour laser = findLaser(blockEntity);
 
         if (laser != null && laser.shouldCast()) {
             final Vector4f colors = this.getColors(blockEntity, partialTicks);
@@ -50,6 +50,32 @@ public abstract class AbstractLaserRenderer<T extends AbstractLaserBlockEntity> 
                 pose.popPose();
             }
         }
+    }
+
+    private static LaserBehaviour findLaser(final AbstractLaserBlockEntity blockEntity) {
+        return blockEntity.getAllBehaviours().stream().filter(behaviour -> behaviour instanceof LaserBehaviour).map(behaviour -> (LaserBehaviour) behaviour).findFirst().orElse(null);
+    }
+
+    // The beam layer depends on the shader-pack mode at submit time, which the
+    // block state does not capture; key the layer cache by it.
+    @Override
+    protected Object layerCacheDiscriminator(final T blockEntity, final float partialTicks) {
+        final LaserBehaviour laser = findLaser(blockEntity);
+        if (laser == null || !laser.shouldCast()) {
+            return "off";
+        }
+        final Vector4f colors = this.getColors(blockEntity, partialTicks);
+        if (colors.w <= 0 || (colors.x == 0 && colors.y == 0 && colors.z == 0)) {
+            return "off";
+        }
+        final boolean shadersActive = OptionalShaderMods.isShaderPackActive();
+        if (shadersActive && IrisLaserRenderQueue.isCollectingWorldFrame()) {
+            return "iris";
+        }
+        if (!shadersActive && LateLaserRenderQueue.isCollectingWorldFrame()) {
+            return "late";
+        }
+        return shadersActive ? "shader-idle" : "plain";
     }
 
     public abstract Vector4f getColors(T blockEntity, float partialTicks);

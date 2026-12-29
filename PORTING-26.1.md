@@ -479,10 +479,11 @@ probably crashed if reached. What each use became:
   hook into vanilla's own world-upgrade file fix. See "World upgrades".
 - **Replace Veil with vanilla 26.1 rendering** (2026-10-22), keeping equal functionality. Veil has no 26.1 build, its
   core is raw OpenGL that would itself need porting, and it was never shipped at runtime. See "Veil replacement".
-- **Sable stays in this repo.** It has always been a subproject here, the 4-in-1 jar
-  bundles it, and the other modules depend on it directly. A separate repo would add
-  publishing and version coordination for no gain. Revisit only if Sable needs to be
-  published on its own for other mods.
+- **Sable stays in this repo.** It has always been a subproject here, and the other
+  modules depend on it directly. A separate repo would add publishing and version
+  coordination for no gain. (Distribution changed 2026-12-28: Sable ships as its own
+  standalone mod jar and Aeronautics as the upstream-style bundled jar; see the
+  session log. The sources stay in this one repo either way.)
 
 ## Trinkets (2026-11-24, not in upstream)
 
@@ -534,3 +535,11 @@ those commits were path-rewritten (`common|fabric|sable_rapier/src/main` → `sa
   `/sable impulse ... linear x y z` fails with "Incorrect argument" because the impulse subtree lives under the
   `physics` literal: the full form is `/sable physics impulse <sub_level> linear|angular <x> <y> <z> [global|local]`
   (same as upstream). As a courtesy alias the same subtree is also registered directly under `/sable impulse`.
+
+### 2026-12-28: two-mod distribution (supersedes the 4-in-1 bundle)
+- Distribution now mirrors upstream: **Sable standalone** (`:sable:jar`) and
+  **Create Aeronautics bundled** (`buildBundledJar`): aeronautics outer,
+  simulated + offroad nested; sable is a normal declared dependency again.
+  `build4In1Jar` is gone; `buildMods` builds both mods. CI/Jenkins artifact
+  names updated. Mod ids and save formats are unchanged, so existing worlds
+  and ships carry over; only the packaging changed.

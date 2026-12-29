@@ -241,10 +241,6 @@ public class SteeringWheelBlockEntity extends LegacyGeneratingKineticBlockEntity
             compound.putBoolean("Held", this.held);
         }
 
-        compound.putInt("InUse", this.inUse);
-        compound.putDouble("SequencedAngleLimit", this.sequencedAngleLimit);
-        compound.putFloat("GeneratedSpeed", this.generatedSpeed);
-
         compound.put("Material", NbtUtils.writeBlockState(this.material));
     }
 
@@ -273,10 +269,6 @@ public class SteeringWheelBlockEntity extends LegacyGeneratingKineticBlockEntity
                 this.targetAngleToUpdate = this.targetAngle;
             }
         }
-
-        this.inUse = compound.getIntOr("InUse", 0);
-        this.sequencedAngleLimit = compound.getDoubleOr("SequencedAngleLimit", 0);
-        this.generatedSpeed = compound.getFloatOr("GeneratedSpeed", 0);
 
         final BlockState prevMaterial = this.material;
         if (!compound.contains("Material"))

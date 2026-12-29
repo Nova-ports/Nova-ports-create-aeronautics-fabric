@@ -9,6 +9,8 @@ import org.slf4j.Logger;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.IdentityHashMap;
+import java.util.Map;
 
 /**
  * Registers explicitly selected legacy block-entity renderers with Sable
@@ -55,13 +57,26 @@ public final class SableSubLevelRendererCompat {
         register.invoke(null, blockEntityType, proxy);
     }
 
+    // Render thread only (invoked from Sable's immediate render pass). The
+    // dispatcher instance changes on resource reload, which invalidates the cache.
+    private static Object cachedDispatcher;
+    private static final Map<BlockEntityType<?>, Object> RENDERER_CACHE = new IdentityHashMap<>();
+
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static void renderRegisteredLegacyRenderer(final BlockEntity blockEntity, final float partialTick,
                                                        final PoseStack poseStack, final MultiBufferSource bufferSource,
                                                        final int light, final int overlay) {
-        final Object registeredRenderer = Minecraft.getInstance()
-                .getBlockEntityRenderDispatcher()
-                .getRenderer(blockEntity);
+        final Object dispatcher = Minecraft.getInstance().getBlockEntityRenderDispatcher();
+        if (dispatcher != cachedDispatcher) {
+            cachedDispatcher = dispatcher;
+            RENDERER_CACHE.clear();
+        }
+        Object registeredRenderer = RENDERER_CACHE.get(blockEntity.getType());
+        if (registeredRenderer == null && !RENDERER_CACHE.containsKey(blockEntity.getType())) {
+            registeredRenderer = ((net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher) dispatcher)
+                    .getRenderer(blockEntity);
+            RENDERER_CACHE.put(blockEntity.getType(), registeredRenderer);
+        }
         if (registeredRenderer instanceof final SmartBlockEntityRenderer<?> renderer) {
             ((SmartBlockEntityRenderer) renderer).renderExplicitlyInSubLevel(
                     blockEntity, partialTick, poseStack, bufferSource, light, overlay);

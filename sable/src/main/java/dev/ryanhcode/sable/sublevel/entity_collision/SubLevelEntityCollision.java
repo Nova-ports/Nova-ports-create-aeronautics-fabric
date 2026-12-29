@@ -10,8 +10,8 @@ import dev.ryanhcode.sable.mixinterface.EntityExtension;
 import dev.ryanhcode.sable.mixinterface.voxel_shape_iteration.FastVoxelShapeIterable;
 import dev.ryanhcode.sable.physics.impl.SubLevelEntityCollisionContext;
 import dev.ryanhcode.sable.sublevel.SubLevel;
-import dev.ryanhcode.sable.util.LevelAccelerator;
 import dev.ryanhcode.sable.util.SableMathUtils;
+import net.minecraft.world.level.BlockGetter;
 import it.unimi.dsi.fastutil.objects.Object2ObjectArrayMap;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectSet;
@@ -89,8 +89,6 @@ public class SubLevelEntityCollision {
         final Vector3d velocityMotion = sink.velocityMotion.set(velocityMotionMoj.x, velocityMotionMoj.y, velocityMotionMoj.z);
 
         final Level level = entity.level();
-        final LevelAccelerator accel = new LevelAccelerator(level);
-
         Quaterniondc customEntityOrientation = EntitySubLevelUtil.getCustomEntityOrientation(entity, 0.0f);
         sink.entityUpDirection.set(OrientedBoundingBox3d.UP);
 
@@ -147,6 +145,7 @@ public class SubLevelEntityCollision {
                 sink);
 
         final OrientedBoundingBox3d cubeOBB = new OrientedBoundingBox3d(sink);
+        final OrientedBoundingBox3d maxCubeOBB = new OrientedBoundingBox3d(sink);
 
         final Pose3d lastPose = sink.lastPose;
         final Pose3d lastSubLevelPose = sink.lastSubLevelPose;
@@ -195,6 +194,9 @@ public class SubLevelEntityCollision {
             } else {
                 entityUp.set(OrientedBoundingBox3d.UP);
             }
+
+            final Vector3d entityDown = sink.entityDownDirection.set(sink.entityUpDirection).negate();
+
             entityBoundsOBB.setOrientation(sink.entityBoxOrientation);
 
             entityBoundsCenter.add(collisionMotion, entityBoundsOBB.getPosition());
@@ -205,6 +207,7 @@ public class SubLevelEntityCollision {
                     continue;
                 }
 
+                final BlockGetter plotBlocks = subLevel.getPlot().collisionBlocks();
                 final Pose3d logicalPose = subLevel.logicalPose();
 
                 lastPose.set(subLevel.lastPose());
@@ -248,6 +251,7 @@ public class SubLevelEntityCollision {
                 final Iterable<BlockPos> blocks = BlockPos.betweenClosed(sink.minPos.set(localBounds.minX, localBounds.minY - 1, localBounds.minZ), sink.maxPos.set(localBounds.maxX, localBounds.maxY, localBounds.maxZ));
 
                 cubeOBB.getOrientation().set(subLevelPose.orientation());
+                maxCubeOBB.getOrientation().set(subLevelPose.orientation());
 
                 if (collisionInfo.trackingSubLevel == subLevel) {
                     // Subtract, then add so the vector can be re-used
@@ -263,7 +267,7 @@ public class SubLevelEntityCollision {
                     boolean anySurroundingBlocksSolid = false;
 
                     for (final BlockPos block : blocks) {
-                        if (!accel.getBlockState(block).isAir()) {
+                        if (!plotBlocks.getBlockState(block).isAir()) {
                             anySurroundingBlocksSolid = true;
                             break;
                         }
@@ -271,6 +275,22 @@ public class SubLevelEntityCollision {
 
                     if (!anySurroundingBlocksSolid) {
                         stopTrackingAtEnd = true;
+                    }
+                }
+
+                final OrientedBoundingBox3d obbA = new OrientedBoundingBox3d(entityBoundsOBB.getPosition(), entityBoundsOBB.getDimensions(), entityBoundsOBB.getOrientation(), sink);
+                obbA.getPosition().sub(steppingMotion);
+                final OrientedBoundingBox3d.SweepResult sweepA = sweep(plotBlocks, sink, obbA, blocks, subLevelPose, entityDown, cubeOBB);
+                if (sweepA != null && sweepA.entryT < 0.01 && steppingMotion.dot(entityDown) > 0.0) {
+                    final double dot = sweepA.normal.dot(entityUp);
+                    final boolean verticalCollision = Math.abs(dot) > SubLevelCollisionConstants.VERTICAL_COLLISION_MIN_DOT;
+
+                    if (verticalCollision) {
+                        final double amount = -steppingMotion.dot(sweepA.normal) / dot;
+                        if (amount < 0.0) {
+                            collisionMotion.fma(amount, entityUp);
+                            entityBoundsCenter.add(collisionMotion, entityBoundsOBB.getPosition());
+                        }
                     }
                 }
 
@@ -283,8 +303,8 @@ public class SubLevelEntityCollision {
 
                     // iterate through all blocks
                     for (final BlockPos block : blocks) {
-                        final BlockState state = accel.getBlockState(block);
-                        final VoxelShape voxelShape = getSubLevelEntityCollisionShape(entity, entityBoundsCenter, subLevelPose, state, accel, block, sink);
+                        final BlockState state = plotBlocks.getBlockState(block);
+                        final VoxelShape voxelShape = getSubLevelEntityCollisionShape(entity, entityBoundsCenter, subLevelPose, state, plotBlocks, block, sink);
 
                         if (state.isAir()) {
                             continue;
@@ -307,6 +327,8 @@ public class SubLevelEntityCollision {
                                 if (lengthMtv > maxMTVLength) {
                                     maxMTVLength = lengthMtv;
                                     maxMTV.set(mtv);
+                                    maxCubeOBB.getPosition().set(cubeOBB.getPosition());
+                                    maxCubeOBB.getDimensions().set(cubeOBB.getDimensions());
 
                                     box.move(block.getX(), block.getY(), block.getZ(), maxAABB);
                                     maxBlockPos.set(block);
@@ -330,8 +352,8 @@ public class SubLevelEntityCollision {
                         final int offsetY = (int) Math.round(localMtv.y());
                         final int offsetZ = (int) Math.round(localMtv.z());
                         final BlockPos newPos = sink.offsetPos.setWithOffset(maxBlockPos, offsetX, offsetY, offsetZ);
-                        final BlockState offsetState = accel.getBlockState(newPos);
-                        final VoxelShape offsetShape = getSubLevelEntityCollisionShape(entity, entityBoundsCenter, subLevelPose, offsetState, accel, newPos, sink);
+                        final BlockState offsetState = plotBlocks.getBlockState(newPos);
+                        final VoxelShape offsetShape = getSubLevelEntityCollisionShape(entity, entityBoundsCenter, subLevelPose, offsetState, plotBlocks, newPos, sink);
                         final Direction direction = Direction.get(Direction.AxisDirection.POSITIVE, Direction.getApproximateNearest(offsetX, offsetY, offsetZ).getAxis());
 
                         final BoundingBox3d offsetAABB = sink.offsetAABB;
@@ -382,7 +404,7 @@ public class SubLevelEntityCollision {
                         maxMTV.normalize(normalizedMtv);
                         final double dot = normalizedMtv.dot(entityUp);
 
-                        final boolean verticalCollision = Math.abs(dot) > 0.6;
+                        final boolean verticalCollision = Math.abs(dot) > SubLevelCollisionConstants.VERTICAL_COLLISION_MIN_DOT;
 
                         // record the first collision w/ the sub-level
                         final BlockState collidedBlockState = maxBlockState;
@@ -429,24 +451,25 @@ public class SubLevelEntityCollision {
                                 entityUp.mul(maxMTV.length() / dot, maxMTV);
                             }
                         } else {
-                            collisionInfo.subLevelHorizontalCollision |= !tryStepUp(entity,
-                                    accel,
+                            final boolean didStepUp = tryStepUp(entity,
+                                    plotBlocks,
                                     sink,
                                     subLevelPose,
-                                    blocks,
-                                    entityBoundsCenter,
-                                    entityBounds,
                                     entityBoundsOBB,
                                     cubeOBB,
-                                    maxMTV,
+                                    maxCubeOBB,
                                     normalizedMtv,
-                                    steppingMotion,
                                     collisionMotion);
+                            collisionInfo.subLevelHorizontalCollision |= !didStepUp;
 
-                            if (collisionInfo.subLevelHorizontalCollision) {
-                                // TODO: We really should be going through the vanilla horizontal collision / minor horizontal collision
+                            if (!didStepUp) {
+                                // TODO: We really should be going through the vanilla horizontal collision / minor horizontal collision, but it carries a lot of baggage with it :(
                                 JOMLConversion.toJOML(entity.getDeltaMovement(), existingDeltaMovement);
-                                final Vector3d deltaMovementLoss = normalizedMtv.mul(normalizedMtv.dot(existingDeltaMovement));
+
+                                final double mtvDotDeltaMovement = normalizedMtv.dot(existingDeltaMovement);
+                                final Vector3dc deltaMovementLoss =
+                                        mtvDotDeltaMovement > 0.0 ? JOMLConversion.ZERO :
+                                                normalizedMtv.mul(mtvDotDeltaMovement);
 
                                 if (deltaMovementLoss.length() > existingDeltaMovement.length() * 0.1) {
                                     entity.setSprinting(false);
@@ -522,7 +545,7 @@ public class SubLevelEntityCollision {
                                                                        final Vector3dc boundsCenter,
                                                                        final Pose3dc subLevelPose,
                                                                        final BlockState state,
-                                                                       final LevelAccelerator level,
+                                                                       final BlockGetter level,
                                                                        final BlockPos pos,
                                                                        final LevelReusedVectors sink) {
         if (state.getBlock() instanceof ScaffoldingBlock) {
@@ -539,72 +562,105 @@ public class SubLevelEntityCollision {
     }
 
     private static boolean tryStepUp(final Entity entity,
-                                     final LevelAccelerator accel,
+                                     final BlockGetter plotBlocks,
                                      final LevelReusedVectors sink,
                                      final Pose3dc subLevelPose,
-                                     final Iterable<BlockPos> blocks,
-                                     final Vector3dc entityBoundsCenter,
-                                     final AABB entityBounds,
                                      final OrientedBoundingBox3d entityBoundsOBB,
                                      final OrientedBoundingBox3d cubeOBB,
-                                     final Vector3dc maxMTV,
-                                     final Vector3dc normalizedMTV,
-                                     final Vector3dc requestedMotion,
+                                     final OrientedBoundingBox3d maxCubeOBB,
+                                     final Vector3dc collisionNormal,
                                      final Vector3d collisionMotion) {
         if (!entity.onGround()) return false;
-        if (collisionMotion.dot(normalizedMTV) > 0.0) return true;
-
-        // Vanilla stepping is a response to horizontal movement into an obstacle.
-        // A downward-only gravity move against a steep rotated face must not be
-        // converted into a step, or a stationary entity climbs the slope.
-        final double requestedVerticalMotion = requestedMotion.dot(sink.entityUpDirection);
-        final double requestedHorizontalMotionSquared =
-                requestedMotion.lengthSquared() - requestedVerticalMotion * requestedVerticalMotion;
-        if (requestedHorizontalMotionSquared <= 1.0E-8) return false;
-
-        final double checkIncrement = 1.0 / 16.0;
         final double maxStepHeight = entity.maxUpStep();
-        double currentStepUp;
 
-        final Vector3d lastStepTestMTV = sink.lastStepTestMTV.zero();
-        int collidingCount = 0;
-        int freeCount = 0;
+        final Vector3dc up = sink.entityUpDirection;
+        final Vector3d stepUpDirection = up.fma(-collisionNormal.dot(up), collisionNormal, new Vector3d());
+        stepUpDirection.normalize();
 
-        final double inflation = 0.1;
-        entityBoundsOBB.getDimensions().set(entityBounds.getXsize(), entityBounds.getYsize(), entityBounds.getZsize())
-                .add(inflation, inflation, inflation);
+        final OrientedBoundingBox3d.SweepResult result = new OrientedBoundingBox3d.SweepResult();
+        final Vector3d sweep = sink.stepHeightEntityBoundsCenter.zero().fma(maxStepHeight, stepUpDirection);
 
-        for (currentStepUp = 0; currentStepUp <= maxStepHeight; currentStepUp += checkIncrement) {
-            final Vector3d boundsCenter = sink.stepHeightEntityBoundsCenter;
+        OrientedBoundingBox3d.sweep(entityBoundsOBB, maxCubeOBB, sweep, result);
 
-            boundsCenter.set(entityBoundsCenter).fma(currentStepUp, sink.entityUpDirection).fma(-2.0 / 16.0, normalizedMTV);
+        if (result.hit && result.exitT < 1.0 && result.exitNormal.dot(stepUpDirection) > SubLevelCollisionConstants.WALKABLE_SLOPE_MIN_DOT) {
+            final Vector3d inwardsNudge = new Vector3d(collisionNormal).fma(-up.dot(collisionNormal), up);
+            sweep.mul(result.exitT + 0.01).fma(-0.01, inwardsNudge);
 
-            if (hasCollision(accel, sink, subLevelPose, blocks, entityBoundsOBB, cubeOBB, boundsCenter)) {
-                lastStepTestMTV.set(sink.mtv);
-                collidingCount++;
-            } else {
-                freeCount++;
-                break;
+            final OrientedBoundingBox3d testOBB = new OrientedBoundingBox3d(entityBoundsOBB.getPosition(), entityBoundsOBB.getDimensions(), entityBoundsOBB.getOrientation(), sink);
+            final Vector3d testPosition = testOBB.getPosition();
+            testPosition.add(sweep);
+
+            final Vector3d dimensions = testOBB.getDimensions();
+            final BoundingBox3d globalBoundingBox = new BoundingBox3d(-dimensions.x * 0.5, -dimensions.y * 0.5, -dimensions.z * 0.5, dimensions.x * 0.5, dimensions.y * 0.5, dimensions.z * 0.5);
+            globalBoundingBox.transform(new Matrix4d().rotate(testOBB.getOrientation()));
+            globalBoundingBox.move(testPosition.x, testPosition.y, testPosition.z);
+            globalBoundingBox.transformInverse(subLevelPose);
+            globalBoundingBox.expandTo(new BoundingBox3d(globalBoundingBox).move(sweep.x, sweep.y, sweep.z));
+
+            final Iterable<BlockPos> blocks = BlockPos.betweenClosed(new BlockPos.MutableBlockPos(globalBoundingBox.minX, globalBoundingBox.minY - 1, globalBoundingBox.minZ), new BlockPos.MutableBlockPos(globalBoundingBox.maxX, globalBoundingBox.maxY, globalBoundingBox.maxZ));
+            if (shouldStopStepUp(plotBlocks, sink, subLevelPose, blocks, testOBB, cubeOBB)) {
+                return false;
             }
-        }
 
-        entityBoundsOBB.getDimensions().set(entityBounds.getXsize(), entityBounds.getYsize(), entityBounds.getZsize());
-
-        if (freeCount > 0 && collidingCount > 0 && lastStepTestMTV.normalize().dot(sink.entityUpDirection) > 0.8) {
-            collisionMotion.fma(currentStepUp, sink.entityUpDirection).fma(-1.0 / 16.0, normalizedMTV);
+            collisionMotion.add(sweep);
             return true;
         }
 
         return false;
     }
 
-    private static boolean hasCollision(final LevelAccelerator accel, final LevelReusedVectors sink, final Pose3dc subLevelPose, final Iterable<BlockPos> blocks, final OrientedBoundingBox3d entityBoundsOBB, final OrientedBoundingBox3d cubeOBB, final Vector3d boundsCenter) {
-        entityBoundsOBB.setPosition(boundsCenter);
+    private static OrientedBoundingBox3d.SweepResult sweep(final BlockGetter plotBlocks,
+                                                           final LevelReusedVectors sink,
+                                                           final OrientedBoundingBox3d entityBoundsOBB,
+                                                           final Iterable<BlockPos> blocks,
+                                                           final Pose3dc subLevelPose,
+                                                           final Vector3d sweep,
+                                                           final OrientedBoundingBox3d cubeOBB) {
+        double minSweepResult = Double.MAX_VALUE;
+        OrientedBoundingBox3d.SweepResult outSweepResult = null;
 
         // iterate through all blocks
         for (final BlockPos block : blocks) {
-            final BlockState state = accel.getBlockState(block);
-            final VoxelShape voxelShape = state.getCollisionShape(accel, block);
+            final BlockState state = plotBlocks.getBlockState(block);
+            final VoxelShape voxelShape = state.getCollisionShape(plotBlocks, block);
+
+            if (state.isAir()) {
+                continue;
+            }
+
+            final Iterator<BoundingBox3dc> iterator = ((FastVoxelShapeIterable) voxelShape).sable$allBoxes();
+            final Vector3d center = sink.center;
+            final Vector3d mtv = sink.mtv;
+
+            while (iterator.hasNext()) {
+                final BoundingBox3dc box = iterator.next();
+                box.center(center);
+                cubeOBB.getPosition().set(block.getX() + center.x,
+                        block.getY() + center.y,
+                        block.getZ() + center.z);
+                subLevelPose.transformPosition(cubeOBB.getPosition());
+                box.size(cubeOBB.getDimensions());
+
+                final OrientedBoundingBox3d.SweepResult sweepResult = OrientedBoundingBox3d.sweep(entityBoundsOBB, cubeOBB, sweep, new OrientedBoundingBox3d.SweepResult());
+
+                if (sweepResult.hit && sweepResult.entryT < minSweepResult) {
+                    minSweepResult = sweepResult.entryT;
+                    outSweepResult = sweepResult;
+
+                    if (sweepResult.entryT <= 0.0) break;
+                }
+            }
+        }
+
+        return outSweepResult;
+    }
+
+    private static boolean shouldStopStepUp(final BlockGetter plotBlocks, final LevelReusedVectors sink, final Pose3dc subLevelPose, final Iterable<BlockPos> blocks, final OrientedBoundingBox3d entityBoundsOBB, final OrientedBoundingBox3d cubeOBB) {
+
+        // iterate through all blocks
+        for (final BlockPos block : blocks) {
+            final BlockState state = plotBlocks.getBlockState(block);
+            final VoxelShape voxelShape = state.getCollisionShape(plotBlocks, block);
 
             if (state.isAir()) {
                 continue;
